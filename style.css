@@ -203,3 +203,9 @@ body.raster .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness
   35% { opacity: 1; transform: rotate(var(--a)) translateY(calc(-.7 * var(--d))) scale(1.2); }
   100% { transform: rotate(var(--a)) translateY(calc(-1 * var(--d))) scale(.3); opacity: 0; }
 }
+
+/* Everyone in the pack, nearest first */
+#people-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+#people-list .chip { width: 100%; }
+#people-list .chip > span:last-child { min-width: 0; }
+#people-list .chip .nm, #people-list .chip .sub { overflow: hidden; text-overflow: ellipsis; }

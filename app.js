@@ -364,12 +364,19 @@ function render() {
 
 function renderNow() {
   if (!map || !store) return;
-  const now = store.now(), all = everyone(), seen = new Set(), list = [];
+  const now = store.now(), all = everyone(), seen = new Set(), list = [], shown = [];
   for (const [uid, m0] of Object.entries(all)) {
     if (typeof m0?.la !== 'number' || typeof m0?.lo !== 'number') continue;
     const m = withTrack(uid, m0, now);
     const st = statusOf(uid, m, now);
-    if (!st) continue;
+    if (st) shown.push([uid, m, st]);
+  }
+  // The same person often appears twice (a new phone, a home-screen icon, cleared storage). When someone with a name
+  // is here now, older inactive entries with that name are hidden rather than shown as a second, stale copy of them.
+  const nameKey = (m) => String(m.n || '').trim().toLowerCase();
+  const activeNames = new Set(shown.filter(([, m, st]) => st.fresh && nameKey(m)).map(([, m]) => nameKey(m)));
+  for (const [uid, m, st] of shown) {
+    if (uid !== me.id && !st.fresh && activeNames.has(nameKey(m))) continue;
     seen.add(uid);
     const self = uid === me.id, color = okColor(m.c), icon = okIcon(m.i), name = String(m.n || '?').slice(0, 20);
     const ago = st.live ? '' : fmtAgo(st.age);
@@ -434,15 +441,37 @@ function subline(x) {
 
 function renderChips(list) {
   list.sort((a, b) => (b.self - a.self) || (b.st.fresh - a.st.fresh) || a.name.localeCompare(b.name));
-  // Update chips in place: rebuilding them on every refresh would swallow taps on a phone.
-  const box = $('chips');
   $('chips-empty')?.remove();
+  syncChips($('chips'), chipEls, list);
+  if (!list.length) $('chips').innerHTML = '<div class="chip" id="chips-empty"><span class="sub">Finding your location…</span></div>';
+  if (!$('people').hidden) renderPeople(list);
+}
+
+/** Tapping a person anywhere: select them and bring them into view. */
+function goTo(uid) {
+  const l = layers.get(uid);
+  $('people').hidden = true;
+  select(uid);
+  if (l) map.setView(l.marker.getLatLng(), Math.max(map.getZoom(), 16));
+}
+
+/** Everyone in the pack, nearest first (you at the top). */
+const peopleEls = new Map();
+function renderPeople(list = lastList) {
+  const far = (x) => (x.self ? -1 : pos ? dist(pos, x.m) : 0);
+  const sorted = [...list].sort((a, b) => (far(a) - far(b)) || a.name.localeCompare(b.name));
+  $('people-count').textContent = `${sorted.length} ${sorted.length === 1 ? 'person' : 'people'}${pos ? ', nearest first' : ''}`;
+  syncChips($('people-list'), peopleEls, sorted);
+}
+
+/** Update a row of person buttons in place: rebuilding them on every refresh would swallow taps on a phone. */
+function syncChips(box, els, list) {
   list.forEach((x, i) => {
-    let b = chipEls.get(x.uid);
+    let b = els.get(x.uid);
     if (!b) {
       b = document.createElement('button');
-      b.onclick = () => { const l = layers.get(x.uid); select(x.uid); if (l) map.setView(l.marker.getLatLng(), Math.max(map.getZoom(), 16)); };
-      chipEls.set(x.uid, b);
+      b.onclick = () => goTo(x.uid);
+      els.set(x.uid, b);
     }
     const key = [x.name, x.icon, x.color, x.self, x.st.fresh, x.mo.state, selected === x.uid, subline(x)].join('|');
     if (b.dataset.key !== key) {
@@ -453,8 +482,8 @@ function renderChips(list) {
     }
     if (box.children[i] !== b) box.insertBefore(b, box.children[i] || null);
   });
-  for (const [uid, b] of chipEls) if (!list.some((x) => x.uid === uid)) { b.remove(); chipEls.delete(uid); }
-  if (!list.length) box.innerHTML = '<div class="chip" id="chips-empty"><span class="sub">Finding your location…</span></div>';
+  const ids = new Set(list.map((x) => x.uid));
+  for (const [uid, b] of els) if (!ids.has(uid)) { b.remove(); els.delete(uid); }
 }
 
 function renderSheet(list) {
@@ -821,6 +850,9 @@ async function invite() {
 
 function wireUi() {
   $('btn-share').onclick = invite;
+  $('btn-people').onclick = () => { renderPeople(); $('people').hidden = false; };
+  $('people-close').onclick = () => { $('people').hidden = true; };
+  $('people').onclick = (e) => { if (e.target === $('people')) $('people').hidden = true; };
   $('btn-fit').onclick = fitAll;
   $('btn-ping').onclick = sendPing;
   $('btn-mark').onclick = startMark;

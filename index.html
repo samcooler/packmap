@@ -21,6 +21,7 @@
 <header id="topbar" hidden>
   <div class="pill" id="title">Packmap</div>
   <div class="spacer"></div>
+  <button class="pill btn" id="btn-people" aria-label="Everyone in the pack">☰</button>
   <button class="pill btn" id="btn-share">Invite</button>
   <button class="pill btn" id="btn-settings" aria-label="Settings">⚙</button>
 </header>
@@ -99,6 +100,15 @@
     <button class="action primary big" id="welcome-go" type="submit">Join</button>
     <p class="dim small">Your location is shared with this pack only while Packmap is open on your screen.</p>
   </form>
+</div>
+
+<!-- Everyone in the pack -->
+<div class="overlay" id="people" hidden>
+  <div class="card">
+    <div class="sheet-head"><h2 class="grow">The pack</h2><button class="x" id="people-close" aria-label="Close">✕</button></div>
+    <p class="dim small" id="people-count"></p>
+    <div id="people-list"></div>
+  </div>
 </div>
 
 <!-- Settings -->
