@@ -61,6 +61,8 @@ The button configures OwnTracks to post its location straight into that person's
 (`groups/<pack>/ot/<member>` via Firebase's REST API), so no extra server is needed.
 
 - OwnTracks must be allowed location **Always** and be in **Move** mode.
+- In OwnTracks settings, **Remote control → Allow external configuration** must be on before the
+  connect button works; it is off by default.
 - It keeps sharing until it is set to **Quiet** or removed, even when Packmap is closed.
 - Not yet tried on real phones. If the one-tap link does not import, the same settings can be typed
   into OwnTracks by hand: mode **HTTP**, and the URL
