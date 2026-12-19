@@ -184,3 +184,22 @@ body.raster .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness
   pointer-events: auto; white-space: nowrap; }
 #toast.act button { font: inherit; font-weight: 700; color: #061222; background: #ffd24a; border: 0;
   border-radius: 10px; padding: 8px 16px; }
+
+/* Star-drop celebration: little yellow arcs spin away from the star, with a few sparkles */
+.burst { position: absolute; left: 0; top: 0; pointer-events: none; }
+.burst i { position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border-radius: 50%;
+  border: 3px solid transparent; border-top-color: #ffe14d; opacity: 0;
+  filter: drop-shadow(0 0 3px rgba(255,220,70,.9)); animation: arc-fly 1.3s cubic-bezier(.15,.7,.3,1) forwards; }
+.burst b { position: absolute; left: -7px; top: -9px; font-size: 14px; line-height: 1; color: #fff6c9; opacity: 0;
+  text-shadow: 0 0 6px #ffd24a; animation: spark-fly 1.2s ease-out forwards; }
+@keyframes arc-fly {
+  0% { transform: rotate(var(--a)) translateY(-8px) rotate(0turn) scale(.5); opacity: 0; }
+  15% { opacity: 1; }
+  65% { opacity: 1; }
+  100% { transform: rotate(var(--a)) translateY(calc(-1 * var(--d))) rotate(calc(var(--s) * 1.5turn)) scale(1.15); opacity: 0; }
+}
+@keyframes spark-fly {
+  0% { transform: rotate(var(--a)) translateY(-6px) scale(.2); opacity: 0; }
+  35% { opacity: 1; transform: rotate(var(--a)) translateY(calc(-.7 * var(--d))) scale(1.2); }
+  100% { transform: rotate(var(--a)) translateY(calc(-1 * var(--d))) scale(.3); opacity: 0; }
+}

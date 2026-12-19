@@ -479,6 +479,7 @@ function renderMarks() {
       ly = { marker: L.marker([m.la, m.lo], { icon: L.divIcon({ className: 'pin-wrap', iconSize: [0, 0] }), keyboard: false, zIndexOffset: 200 }).addTo(map), key: '' };
       ly.marker.on('click', (e) => { L.DomEvent.stopPropagation(e); select(`mark:${id}`); });
       markLayers.set(id, ly);
+      if (age < 15_000) celebrate([m.la, m.lo]);   // a star just landed: everyone watching gets the little show
     }
     const full = String(m.x || '').slice(0, NOTE_MAX), note = full.length > 26 ? `${full.slice(0, 25).trimEnd()}…` : full;
     const sel = selected === `mark:${id}`, key = [note, sel].join('|');
@@ -491,6 +492,23 @@ function renderMarks() {
     }
   }
   for (const [id, ly] of markLayers) if (!seen.has(id)) { ly.marker.remove(); markLayers.delete(id); if (selected === `mark:${id}`) selected = null; }
+}
+
+/** A small burst where a star lands: yellow arcs spinning away, and a few sparkles. */
+function celebrate(latlng) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let html = '';
+  for (let k = 0; k < 9; k++) {
+    const a = k * 40 + Math.random() * 24 - 12, d = 46 + Math.random() * 30;
+    html += `<i style="--a:${a.toFixed(0)}deg;--d:${d.toFixed(0)}px;--s:${Math.random() < .5 ? 1 : -1};animation-delay:${(Math.random() * .18).toFixed(2)}s"></i>`;
+  }
+  for (let k = 0; k < 5; k++) {
+    const a = k * 72 + 20 + Math.random() * 30, d = 30 + Math.random() * 34;
+    html += `<b style="--a:${a.toFixed(0)}deg;--d:${d.toFixed(0)}px;animation-delay:${(.1 + Math.random() * .35).toFixed(2)}s">✦</b>`;
+  }
+  const burst = L.marker(latlng, { interactive: false, keyboard: false, zIndexOffset: 1500,
+    icon: L.divIcon({ className: 'pin-wrap', iconSize: [0, 0], html: `<div class="burst">${html}</div>` }) }).addTo(map);
+  setTimeout(() => burst.remove(), 2200);
 }
 
 function renderMarkSheet(id) {
