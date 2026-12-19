@@ -81,6 +81,17 @@ The pack code in the link (`#g=...`) is the only key. Anyone with the link can s
 Codes are random by default. When starting a pack you can choose your own (6 to 40 letters, numbers
 or dashes), which gives a link like `packmap.samcooler.com/#howl-2026` but can be guessed.
 
+## Pack owners
+
+Whoever starts a pack owns it, and only owners can change pack-wide settings (currently the ping sound).
+Each device signs in anonymously with Firebase in the background, and the database rules check that
+identity. Ownership therefore belongs to a browser on a device, not to a person:
+
+- An owner can tap anyone on the map and choose **Make pack owner** to add another owner. Do this for
+  your own second device or home-screen icon, which count as separate devices.
+- Clearing the browser's site data loses that device's ownership.
+- A pack with no owner (ones made before this feature) goes to the first person who changes its settings.
+
 ## Limits
 
 - Location only updates while Packmap is open on screen. Browsers do not allow web pages

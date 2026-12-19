@@ -69,7 +69,11 @@ function banner(key, msg) {
 async function firebaseStore(group, uid) {
   const base = `https://www.gstatic.com/firebasejs/${FIREBASE_V}`;
   const [{ initializeApp }, db] = await Promise.all([import(`${base}/firebase-app.js`), import(`${base}/firebase-database.js`)]);
-  const d = db.getDatabase(initializeApp(firebaseConfig));
+  const app = initializeApp(firebaseConfig);
+  const d = db.getDatabase(app);
+  // Each device signs in anonymously in the background. Only pack ownership needs it, so the map never waits for it.
+  const whoami = import(`${base}/firebase-auth.js`)
+    .then(async (a) => (await a.signInAnonymously(a.getAuth(app))).user.uid).catch(() => null);
   const path = `groups/${group}/members`;
   const meRef = db.ref(d, `${path}/${uid}`);
   let offset = 0;
@@ -84,8 +88,15 @@ async function firebaseStore(group, uid) {
     }),
     write: (rec) => db.set(meRef, { ...rec, t: db.serverTimestamp() }),
     patch: (p) => db.update(meRef, p),
-    remove: (id) => Promise.all([db.remove(db.ref(d, `${path}/${id}`)), db.remove(db.ref(d, `groups/${group}/ot/${id}`))]),
-    setMeta: (m) => db.update(db.ref(d, `groups/${group}/meta`), m),          // pack-wide settings
+    remove: (id) => Promise.all([db.remove(db.ref(d, `${path}/${id}`)), db.remove(db.ref(d, `groups/${group}/ot/${id}`)), db.remove(db.ref(d, `groups/${group}/pings/${id}`))]),
+    whoami: () => whoami,
+    // Pack-wide settings; the rules only accept these from an owner. Owners are written one path each so none is overwritten.
+    setMeta: async (m) => {
+      await whoami;
+      const flat = { ...m }; delete flat.owners;
+      for (const k of Object.keys(m.owners || {})) flat[`owners/${k}`] = true;
+      return db.update(db.ref(d, `groups/${group}/meta`), flat);
+    },
     onMeta: (f) => db.onValue(db.ref(d, `groups/${group}/meta`), (s) => f(s.val() || {})),
     ping: () => db.set(db.ref(d, `groups/${group}/pings/${uid}`), { t: db.serverTimestamp() }),   // one slot per member
     onPings: (f) => db.onValue(db.ref(d, `groups/${group}/pings`), (s) => f(s.val() || {})),
@@ -116,7 +127,8 @@ function localStore(group, uid) {
     remove: (id) => { const all = read(); delete all[id]; put(all); },
     watchTrack: (id, f) => { trackCbs[id] = f; },
     trackUrl: () => null,
-    setMeta: (m) => { save(`${key}.meta`, { ...load(`${key}.meta`, {}), ...m }); metaCb(load(`${key}.meta`, {})); },
+    whoami: () => Promise.resolve(`demo${uid}`),
+    setMeta: async (m) => { const old = load(`${key}.meta`, {}); save(`${key}.meta`, { ...old, ...m, owners: { ...old.owners, ...m.owners } }); metaCb(load(`${key}.meta`, {})); },
     onMeta: (f) => { metaCb = f; f(load(`${key}.meta`, {})); },
     ping: () => { const k = `${key}.pings`, all = load(k, {}); all[uid] = { t: Date.now() }; save(k, all); pingCh?.postMessage(1); },
     onPings: (f) => { if (pingCh) pingCh.onmessage = () => f(load(`${key}.pings`, {})); },
@@ -157,6 +169,7 @@ const chipEls = new Map(); // uid -> chip button
 const tracks = new Map();   // uid -> screen-off fixes [{ la, lo, ac, t }], oldest first
 const watched = new Set();
 const layers = new Map();
+let packMeta = {}, myAuth = null;   // pack-wide settings, and this device's sign-in id (null until signed in)
 let lastList = [];           // what render() last drew, for looking up who pinged   // uid -> { marker, line, circle, key }
 
 function initMap() {
@@ -168,6 +181,27 @@ function initMap() {
   map.attributionControl.setPrefix(false);
   map.on('click', () => select(null));
   new ResizeObserver(() => map.invalidateSize()).observe($('map'));   // phone rotation, address bar hiding
+}
+
+const okAuth = (a) => typeof a === 'string' && /^[A-Za-z0-9]{6,60}$/.test(a);
+const owners = () => Object.keys(packMeta.owners || {}).filter((k) => packMeta.owners[k] === true);
+const isOwner = (a = myAuth) => !!a && owners().includes(a);
+const createdKey = () => `packmap.created.${gid}`;
+
+/** The creator's device takes ownership as soon as it has signed in (retried on later visits if it failed). */
+function maybeClaim() {
+  if (!myAuth || owners().length || !load(createdKey(), null)) return;
+  const sound = load(createdKey(), {}).sound;
+  store.setMeta({ owners: { [myAuth]: true }, ...(sound ? { sound } : {}) }).catch(() => {});
+}
+
+function refreshOwnerUi() {
+  const mine = isOwner(), free = !owners().length;
+  $('set-sound').disabled = !myAuth || !(mine || free);
+  $('owner-note').textContent = !myAuth ? 'Connecting…'
+    : mine ? 'You are an owner of this pack. Only owners can change this. To add another owner, tap them on the map.'
+      : free ? 'This pack has no owner yet. Changing this makes you its owner.'
+        : 'Only the pack\'s owner can change this.';
 }
 
 /** What everyone should see for a member right now: live, away (with age), or hidden. */
@@ -202,7 +236,7 @@ function withTrack(uid, m, now) {
 
 function everyone() {
   const all = { ...members };
-  if (pos) all[me.id] = { n: me.name, i: me.icon, c: me.color, la: pos.la, lo: pos.lo, ac: pos.ac, live: true, ttl: me.ttl, tr: trail, t: store.now() };
+  if (pos) all[me.id] = { n: me.name, i: me.icon, c: me.color, ...(myAuth ? { au: myAuth } : {}), la: pos.la, lo: pos.lo, ac: pos.ac, live: true, ttl: me.ttl, tr: trail, t: store.now() };
   else delete all[me.id];
   return all;
 }
@@ -306,6 +340,13 @@ function renderSheet(list) {
   $('sheet-dot').classList.toggle('gone', !x.st.fresh);
   $('sheet-name').textContent = x.self ? `${x.name} (you)` : x.name;
   $('sheet-sub').textContent = subline(x) + (x.m.ac > 25 && x.st.live ? ` · ±${fmtDist(x.m.ac)}` : '');
+  if (okAuth(x.m.au) && isOwner(x.m.au)) $('sheet-sub').textContent += ' · pack owner';
+  const canPromote = isOwner() && !x.self && okAuth(x.m.au) && !isOwner(x.m.au);
+  $('sheet-owner').hidden = !canPromote;
+  $('sheet-owner').onclick = () => {
+    if (!confirm(`Make ${x.name} an owner of this pack? They will be able to change its settings and add other owners.`)) return;
+    store.setMeta({ owners: { [x.m.au]: true } }).then(() => toast(`${x.name} is now an owner`), () => toast('Could not add the owner'));
+  };
   $('sheet-dir').hidden = x.self;
   $('sheet-dir').href = `https://www.google.com/maps/dir/?api=1&destination=${x.m.la},${x.m.lo}&travelmode=walking`;
   $('sheet-center').onclick = () => map.setView([x.m.la, x.m.lo], Math.max(map.getZoom(), 17));
@@ -345,7 +386,7 @@ function schedulePublish() {
 function publish() {
   if (!store || !pos || document.hidden) return;
   lastPub = Date.now();
-  Promise.resolve(store.write({ n: me.name, i: me.icon, c: me.color, la: pos.la, lo: pos.lo, ac: pos.ac, live: true, ttl: me.ttl, tr: trail }))
+  Promise.resolve(store.write({ n: me.name, i: me.icon, c: me.color, ...(myAuth ? { au: myAuth } : {}), la: pos.la, lo: pos.lo, ac: pos.ac, live: true, ttl: me.ttl, tr: trail }))
     .catch((e) => banner('net', `Can't save location (${e.code || e.message})`));
 }
 
@@ -525,7 +566,7 @@ function wireUi() {
 
   const changed = () => { saveMe(); render(); publish(); };
   $('btn-settings').onclick = () => {
-    $('set-name').value = me.name; $('set-ttl').value = me.ttl; $('set-wake').checked = me.wake;
+    $('set-name').value = me.name; $('set-ttl').value = me.ttl; $('set-wake').checked = me.wake; refreshOwnerUi();
     pickers('set', changed);
     $('settings').hidden = false;
   };
@@ -533,7 +574,12 @@ function wireUi() {
   $('settings').onclick = (e) => { if (e.target === $('settings')) $('settings').hidden = true; };
   $('set-sound').replaceChildren(...SOUNDS.map(([v, t]) => new Option(t, v)));
   $('in-sound').replaceChildren(...SOUNDS.map(([v, t]) => new Option(t, v)));
-  $('set-sound').onchange = (e) => { setPackSound(e.target.value); store.setMeta({ sound: packSound }); };
+  $('set-sound').onchange = (e) => {
+    const was = packSound, claim = !owners().length && myAuth;      // an ownerless pack goes to whoever sets it up
+    setPackSound(e.target.value);
+    store.setMeta({ sound: packSound, ...(claim ? { owners: { [myAuth]: true } } : {}) })
+      .catch(() => { setPackSound(was); toast('Only the pack owner can change this'); });
+  };
   $('set-ttl').replaceChildren(...TTLS.map(([v, t]) => new Option(t, v)));
   $('set-name').onchange = (e) => { me.name = e.target.value.trim().slice(0, 20) || me.name; changed(); };
   $('set-ttl').onchange = (e) => { me.ttl = Number(e.target.value); changed(); };
@@ -544,7 +590,7 @@ function wireUi() {
   $('btn-leave').onclick = async () => {
     if (!confirm('Leave this pack? Your icon and trace disappear for everyone. If you set up OwnTracks, switch it to Quiet too.')) return;
     try { await store.remove(me.id); } catch { /* offline */ }
-    localStorage.removeItem('packmap.group'); localStorage.removeItem(trailKey());
+    localStorage.removeItem('packmap.group'); localStorage.removeItem(trailKey()); localStorage.removeItem(createdKey());
     location.hash = ''; location.reload();
   };
 
@@ -613,7 +659,7 @@ function welcome() {
           if (existing && !confirm(`A pack called "${code}" already exists. Join it?`)) return;
         } catch { /* offline: carry on */ }
       }
-      if (creating && !existing) newPackSound = $('in-sound').value;   // only a brand-new pack takes the chosen sound
+      if (creating && !existing) newPackSound = $('in-sound').value;   // only a brand-new pack takes the chosen sound and an owner
       if (code) gid = code;
       me.name = name; saveMe();
       $('welcome').hidden = true;
@@ -658,8 +704,9 @@ async function main() {
     if (ok) publish();
   });
 
-  if (newPackSound) store.setMeta({ sound: newPackSound });
-  store.onMeta((m) => setPackSound(m.sound));
+  if (newPackSound) save(createdKey(), { sound: newPackSound });        // remember that this device started the pack
+  store.onMeta((m) => { packMeta = m || {}; setPackSound(packMeta.sound); maybeClaim(); refreshOwnerUi(); render(); });
+  store.whoami().then((a) => { myAuth = a; maybeClaim(); refreshOwnerUi(); publish(); render(); });
   store.onPings(onPings);
   startLocation();
   syncWake();

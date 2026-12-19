@@ -3,31 +3,77 @@
     "groups": {
       "$gid": {
         ".read": "$gid.matches(/^[a-z0-9_-]{6,40}$/)",
-        ".write": "$gid.matches(/^[a-z0-9_-]{6,40}$/)",
         "meta": {
-          "sound": { ".validate": "newData.isString() && newData.val().matches(/^(chime|howl)$/)" },
-          "$other": { ".validate": false }
+          ".write": "auth != null && $gid.matches(/^[a-z0-9_-]{6,40}$/) && (data.child('owners').exists() ? data.child('owners').child(auth.uid).val() === true : newData.child('owners').child(auth.uid).val() === true)",
+          "sound": {
+            ".validate": "newData.isString() && newData.val().matches(/^(chime|howl)$/)"
+          },
+          "owners": {
+            "$owner": {
+              ".validate": "newData.isBoolean()"
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
         },
         "pings": {
+          ".write": "$gid.matches(/^[a-z0-9_-]{6,40}$/)",
           "$uid": {
-            "t": { ".validate": "newData.isNumber()" },
-            "$other": { ".validate": false }
+            "t": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
           }
         },
         "members": {
+          ".write": "$gid.matches(/^[a-z0-9_-]{6,40}$/)",
           "$uid": {
-            "n": { ".validate": "newData.isString() && newData.val().length <= 20" },
-            "i": { ".validate": "newData.isString() && newData.val().length <= 8" },
-            "c": { ".validate": "newData.isString() && newData.val().length <= 7" },
-            "la": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
-            "lo": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },
-            "ac": { ".validate": "newData.isNumber()" },
-            "live": { ".validate": "newData.isBoolean()" },
-            "ttl": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 720" },
-            "t": { ".validate": "newData.isNumber()" },
-            "tr": { ".validate": "newData.hasChildren()" },
-            "$other": { ".validate": false }
+            "n": {
+              ".validate": "newData.isString() && newData.val().length <= 20"
+            },
+            "i": {
+              ".validate": "newData.isString() && newData.val().length <= 8"
+            },
+            "c": {
+              ".validate": "newData.isString() && newData.val().length <= 7"
+            },
+            "la": {
+              ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90"
+            },
+            "lo": {
+              ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180"
+            },
+            "ac": {
+              ".validate": "newData.isNumber()"
+            },
+            "live": {
+              ".validate": "newData.isBoolean()"
+            },
+            "ttl": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 720"
+            },
+            "t": {
+              ".validate": "newData.isNumber()"
+            },
+            "tr": {
+              ".validate": "newData.hasChildren()"
+            },
+            "au": {
+              ".validate": "newData.isString() && newData.val().length <= 60"
+            },
+            "$other": {
+              ".validate": false
+            }
           }
+        },
+        "ot": {
+          ".write": "$gid.matches(/^[a-z0-9_-]{6,40}$/)"
+        },
+        "$other": {
+          ".validate": false
         }
       }
     }

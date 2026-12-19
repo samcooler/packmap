@@ -149,3 +149,6 @@ button { cursor: pointer; }
 .ping i:nth-child(3) { animation-delay: .7s; }
 @keyframes ping-ring { 0% { transform: scale(1); opacity: .95; } 100% { transform: scale(6.5); opacity: 0; } }
 .ping.long i { animation-duration: 2.6s; animation-iteration-count: 3; }
+#owner-note { margin: 6px 0 0; }
+#sheet-owner { margin-top: 10px; }
+.card select:disabled { opacity: .55; }
