@@ -204,6 +204,19 @@ body.raster .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness
   100% { transform: rotate(var(--a)) translateY(calc(-1 * var(--d))) scale(.3); opacity: 0; }
 }
 
+/* Animal characters (animals/*.svg): each has a walking pose and a sitting pose; which one shows follows the person's state */
+.av > span { display: grid; place-items: center; }
+.av svg.an { width: 38px; height: 38px; display: block; overflow: visible; }
+.av.sm svg.an { width: 29px; height: 29px; }
+.av.lg svg.an { width: 60px; height: 60px; }
+.icon-opt svg.an { width: 34px; height: 34px; display: block; margin: auto; }
+.an .walk { display: none; }
+.moving .an .walk, .going .an .walk { display: inline; }
+.moving .an .sit, .going .an .sit { display: none; }
+.pin.left .an { transform: scaleX(-1); }                      /* walking west: face that way */
+.away .an *, .gone .an * { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) { .an * { animation: none !important; } }
+
 /* Everyone in the pack, nearest first */
 #people-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 #people-list .chip { width: 100%; }
