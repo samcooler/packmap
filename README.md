@@ -77,6 +77,8 @@ The button configures OwnTracks to post its location straight into that person's
 - `tools/make_icons.py`: regenerates the icons.
 
 The pack code in the link (`#g=...`) is the only key. Anyone with the link can see the pack.
+Codes are random by default. When starting a pack you can choose your own (6 to 40 letters, numbers
+or dashes), which gives a link like `packmap.samcooler.com/#howl-2026` but can be guessed.
 
 ## Limits
 

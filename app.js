@@ -30,7 +30,9 @@ const me = Object.assign({ id: randId(12), name: '', icon: ICONS[Math.floor(Math
   load('packmap.me', {}));
 const saveMe = () => save('packmap.me', me);
 
-const gidFromHash = () => (location.hash.match(/g=([A-Za-z0-9_-]{16,40})/) || [])[1] || null;
+const CODE_RE = /^[a-z0-9_-]{6,40}$/;   // pack codes: random 20-character ones, or ones people choose
+// Accepts #g=code and the shorter #code, so a chosen code is easy to type by hand.
+const gidFromHash = () => { const c = decodeURIComponent(location.hash).replace(/^#(g=)?/, '').toLowerCase(); return CODE_RE.test(c) ? c : null; };
 let gid = gidFromHash() || load('packmap.group', null);
 
 // ---------- helpers ----------
@@ -492,13 +494,24 @@ function welcome() {
       ? 'Start a pack, then send the link to your friends so you can all find each other.'
       : 'You\'ve been invited to a pack. Pick a name and icon so your friends know which one is you.';
     $('welcome-go').textContent = creating ? 'Start a pack' : 'Join the pack';
+    $('code-row').hidden = !creating;
     $('in-name').value = me.name;
     pickers('welcome');
     $('welcome').hidden = false;
-    $('welcome-form').onsubmit = (e) => {
+    $('welcome-form').onsubmit = async (e) => {
       e.preventDefault();
       const name = $('in-name').value.trim().slice(0, 20);
       if (!name) return;
+      const code = creating ? $('in-code').value.trim().toLowerCase() : '';
+      $('code-err').textContent = '';
+      if (code && !CODE_RE.test(code)) { $('code-err').textContent = 'Use 6 to 40 letters, numbers or dashes, with no spaces.'; return; }
+      if (code && firebaseConfig) {            // a chosen code may already be someone's pack
+        try {
+          const r = await fetch(`${String(firebaseConfig.databaseURL).replace(/\/+$/, '')}/groups/${code}/members.json?shallow=true`);
+          if (r.ok && await r.json() && !confirm(`A pack called "${code}" already exists. Join it?`)) return;
+        } catch { /* offline: carry on */ }
+      }
+      if (code) gid = code;
       me.name = name; saveMe();
       $('welcome').hidden = true;
       resolve(creating);

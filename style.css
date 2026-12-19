@@ -134,3 +134,7 @@ button { cursor: pointer; }
 .card ol li { margin-bottom: 12px; }
 .card ol a:not(.action) { color: var(--accent); font-weight: 600; margin-right: 10px; }
 .card ol .action { margin-top: 8px; }
+
+.err { color: #ff8585; margin: 6px 0 0; }
+.err:empty { display: none; }
+#code-row p { margin: 8px 0 0; }

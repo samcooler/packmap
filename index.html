@@ -67,6 +67,13 @@
     </div>
     <div class="label">Ring colour <span class="small">(last one: any colour)</span></div>
     <div class="swatches" id="welcome-swatches"></div>
+    <div id="code-row" hidden>
+      <label>Pack code <span class="small">(optional)</span>
+        <input id="in-code" maxlength="40" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="blank = private random code">
+      </label>
+      <p class="dim small">Choose your own, like <b>howl-2026</b>, to get a link you can say out loud. Anyone who guesses the code can see the pack, so leave it blank for a private one. Typing an existing code joins that pack.</p>
+      <p class="small err" id="code-err"></p>
+    </div>
     <button class="action primary big" id="welcome-go" type="submit">Join</button>
     <p class="dim small">Your location is shared with this pack only while Packmap is open on your screen.</p>
   </form>
