@@ -112,10 +112,17 @@ async function firebaseStore(group, uid) {
   const meRef = db.ref(d, `${path}/${uid}`);
   let offset = 0;
   db.onValue(db.ref(d, '.info/serverTimeOffset'), (s) => { offset = s.val() || 0; });
+  // Members arrive one child at a time, so a friend moving costs decoding that one friend, not the whole pack.
+  const onMembers = (f) => {
+    const cur = {}, pack = db.ref(d, path), emit = () => f({ ...cur });
+    db.onChildAdded(pack, (s) => { cur[s.key] = s.val(); emit(); });
+    db.onChildChanged(pack, (s) => { cur[s.key] = s.val(); emit(); });
+    db.onChildRemoved(pack, (s) => { delete cur[s.key]; emit(); });
+  };
   return {
     demo: false,
     now: () => Date.now() + offset,
-    onMembers: (f) => db.onValue(db.ref(d, path), (s) => f(s.val() || {})),
+    onMembers,
     onConnection: (f) => db.onValue(db.ref(d, '.info/connected'), (s) => {
       if (s.val()) db.onDisconnect(meRef).update({ live: false });   // server marks us gone if we drop
       f(!!s.val());
@@ -206,7 +213,8 @@ function localStore(group, uid) {
 
 // ---------- map ----------
 let map, store, pos = null, members = {}, selected = null, connected = true, firstFix = true;
-let trail = [], lastPub = 0, pubTimer = null, fullDue = true, lastFull = 0, lastSent = null;
+let trail = [], lastPub = 0, pubTimer = null, fullDue = true, lastFull = 0, lastSent = null, trailSent = null;
+const removing = new Set();   // cleanup deletes already sent, so each goes once rather than on every redraw
 const chipEls = new Map(); // uid -> chip button
 const tracks = new Map();   // uid -> screen-off fixes [{ la, lo, ac, t }], oldest first
 const watched = new Set();
@@ -233,7 +241,8 @@ async function addBasemap() {
     if (rasterOn) return; rasterOn = true;
     document.body.classList.add('raster');
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      maxZoom: 19, crossOrigin: true,   // CORS tiles, so the offline cache stores them at their real size
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(map);
   };
   try {
@@ -344,7 +353,16 @@ function everyone() {
   return all;
 }
 
+/** Ask for a redraw. Many updates arriving together (a pack loading, GPS and sync at once) share one, on the next frame;
+ *  while the app is in the background nothing is drawn, and showing it again draws once. */
+let renderQueued = false;
 function render() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => { renderQueued = false; renderNow(); });
+}
+
+function renderNow() {
   if (!map || !store) return;
   const now = store.now(), all = everyone(), seen = new Set(), list = [];
   for (const [uid, m0] of Object.entries(all)) {
@@ -385,7 +403,8 @@ function render() {
     const keep = keepMin(m) * 60000;
     const pts = (Array.isArray(m.tr) ? m.tr : []).filter((p) => Array.isArray(p) && now - p[2] < keep).map((p) => [p[0], p[1]]);
     pts.push([m.la, m.lo]);
-    ly.line.setLatLngs(pts.length > 1 ? pts : []);
+    const lineKey = `${pts.length}|${pts[0]}|${pts[pts.length - 1]}`;
+    if (lineKey !== ly.lineKey) { ly.lineKey = lineKey; ly.line.setLatLngs(pts.length > 1 ? pts : []); }
 
     // Accuracy ring, only when the fix is rough enough to matter.
     const ring = st.live && m.ac > 25 ? Math.min(m.ac, 500) : 0;
@@ -472,7 +491,13 @@ function renderMarks() {
   for (const [id, m] of Object.entries(marks)) {
     if (!okMark(m)) continue;
     const age = now - (Number(m.t) || 0);
-    if (age > MARK_KEEP_MS) { if (age > MARK_KEEP_MS + 60_000) Promise.resolve(store.removeMark(id)).catch(() => {}); continue; }
+    if (age > MARK_KEEP_MS) {
+      if (age > MARK_KEEP_MS + 60_000 && !removing.has(`mark:${id}`)) {
+        removing.add(`mark:${id}`);
+        Promise.resolve(store.removeMark(id)).catch(() => removing.delete(`mark:${id}`));
+      }
+      continue;
+    }
     seen.add(id);
     let ly = markLayers.get(id);
     if (!ly) {
@@ -616,10 +641,14 @@ function publish(full = false) {
   const head = { la: pos.la, lo: pos.lo, ac: pos.ac, live: true };
   const sendFull = fullDue || now - lastFull > FULL_SEND_MS;
   if (sendFull) { fullDue = false; lastFull = now; }
-  Promise.resolve(sendFull
-    ? store.write({ n: me.name, i: me.icon, c: me.color, ...(myAuth ? { au: myAuth } : {}), ...head, ttl: me.ttl, tr: trail })
-    : store.move(head))
-    .then(() => banner('net', null), (e) => { fullDue = true; banner('net', `Can't save location (${e.code || e.message})`); });
+  // The trace is the bulk of a full record, and everyone in the pack downloads it. Send it only when it has changed.
+  const trKey = `${trail.length}|${trail[0]?.[2]}|${trail[trail.length - 1]?.[2]}`;
+  const sendTrail = sendFull && trKey !== trailSent;
+  const about = { n: me.name, i: me.icon, c: me.color, ...(myAuth ? { au: myAuth } : {}), ttl: me.ttl };
+  Promise.resolve(sendTrail ? store.write({ ...about, ...head, tr: trail })
+    : store.move(sendFull ? { ...about, ...head } : head))
+    .then(() => { if (sendTrail) trailSent = trKey; banner('net', null); },
+      (e) => { fullDue = true; trailSent = null; banner('net', `Can't save location (${e.code || e.message})`); });
 }
 
 function startLocation() {
@@ -929,12 +958,16 @@ async function main() {
   history.replaceState(null, '', `#g=${gid}`);
   trail = load(trailKey(), []);
 
-  try {
-    store = firebaseConfig ? await firebaseStore(gid, me.id) : localStore(gid, me.id);
-  } catch (e) {
-    banner('net', 'Could not reach the server. Check your signal and reload.');
-    return;
+  // On bad signal the server libraries may not load at first. Keep trying, backing off, rather than needing a reload.
+  for (let wait = 2000; !store; wait = Math.min(wait * 2, 30_000)) {
+    try {
+      store = firebaseConfig ? await firebaseStore(gid, me.id) : localStore(gid, me.id);
+    } catch {
+      banner('net', 'Could not reach the server. Retrying…');
+      await new Promise((r) => setTimeout(r, wait));
+    }
   }
+  banner('net', null);
   if (store.demo) banner('demo', 'Demo mode: not connected yet, friends shown are pretend');
   for (const id of ['topbar', 'fabs', 'bottom']) $(id).hidden = false;
 
@@ -945,7 +978,10 @@ async function main() {
     const now = store.now();
     for (const [uid, m] of Object.entries(all)) {          // tidy up people gone for over a day
       watch(uid);
-      if (uid !== me.id && now - (m?.t || 0) > 86_400_000 && !store.demo) store.remove(uid);
+      if (uid !== me.id && now - (m?.t || 0) > 86_400_000 && !store.demo && !removing.has(uid)) {
+        removing.add(uid);
+        Promise.resolve(store.remove(uid)).catch(() => removing.delete(uid));
+      }
     }
     render();
   });
@@ -962,7 +998,11 @@ async function main() {
   store.onPings(onPings);
   startLocation();
   syncWake();
-  setInterval(() => { if (Date.now() - lastPub > HEARTBEAT_MS) publish(); render(); }, 10_000);
+  setInterval(() => {
+    if (document.hidden) return;              // nothing to send or draw in the background; showing the app catches up
+    if (Date.now() - lastPub > HEARTBEAT_MS) publish();
+    render();
+  }, 10_000);
   if (created) setTimeout(() => toast('Pack started. Tap Invite to share the link.'), 800);
 }
 

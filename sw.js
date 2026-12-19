@@ -4,44 +4,66 @@ const SHELL = 'packmap-shell-v1';
 const LIBS = 'packmap-libs-v1';
 const TILES = 'packmap-tiles-v1';
 const TILE_LIMIT = 1500;
+const NET_WAIT_MS = 3500;   // on a weak signal, open from the cache after this long rather than waiting for the network
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['./', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest', 'map-style.json', 'sounds/howl.m4a'])).then(() => self.skipWaiting()));
 });
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+// Drop caches from older versions of this file, so they do not use up the phone's storage.
+self.addEventListener('activate', (e) => e.waitUntil(
+  caches.keys()
+    .then((names) => Promise.all(names.filter((n) => n.startsWith('packmap-') && ![SHELL, LIBS, TILES].includes(n)).map((n) => caches.delete(n))))
+    .then(() => self.clients.claim()),
+));
 
-async function cacheFirst(cacheName, req, limit) {
+// Trimming lists every cached tile, so do it now and then rather than after every new tile.
+let tilePuts = 0;
+async function trim(cache, limit) {
+  const keys = await cache.keys();
+  if (keys.length > limit) await Promise.all(keys.slice(0, keys.length - limit).map((k) => cache.delete(k)));
+}
+
+async function cacheFirst(e, cacheName, limit) {
   const cache = await caches.open(cacheName);
-  const hit = await cache.match(req);
+  const hit = await cache.match(e.request);
   if (hit) return hit;
-  const res = await fetch(req);
-  if (res.ok || res.type === 'opaque') {
-    cache.put(req, res.clone());
-    if (limit) cache.keys().then((keys) => { if (keys.length > limit) keys.slice(0, keys.length - limit).forEach((k) => cache.delete(k)); });
+  const res = await fetch(e.request);
+  // Only cache readable responses: browsers count an unreadable (opaque) one as several megabytes of storage.
+  if (res.ok) {
+    e.waitUntil(cache.put(e.request, res.clone())
+      .then(() => { if (limit && ++tilePuts % 50 === 0) return trim(cache, limit); })
+      .catch(() => {}));
   }
   return res;
 }
 
-async function networkFirst(req) {
+async function networkFirst(e) {
+  const req = e.request;
   const cache = await caches.open(SHELL);
-  try {
-    // Skip the browser's own cache, or an update could take an hour to reach people.
-    const res = await fetch(req.url, { cache: 'no-cache' });
-    if (res.ok) cache.put(req, res.clone());
+  // Skip the browser's own cache, or an update could take an hour to reach people.
+  const net = fetch(req.url, { cache: 'no-cache' }).then((res) => {
+    if (res.ok) e.waitUntil(cache.put(req, res.clone()).catch(() => {}));
     return res;
-  } catch (err) {
-    const hit = await cache.match(req, { ignoreSearch: true });
-    if (hit) return hit;
-    throw err;
+  });
+  const slow = new Promise((r) => setTimeout(r, NET_WAIT_MS));
+  try {
+    const res = await Promise.race([net, slow]);
+    if (res) return res;
+  } catch { /* offline: use the cache below */ }
+  const hit = await cache.match(req, { ignoreSearch: true });
+  if (hit) {
+    e.waitUntil(net.catch(() => {}));   // let a slow download finish, so the next visit is up to date
+    return hit;
   }
+  return net;                           // nothing cached: keep waiting for the network
 }
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin === self.location.origin) e.respondWith(networkFirst(req));
-  else if (url.hostname === 'tile.openstreetmap.org' || url.hostname === 'tiles.openfreemap.org') e.respondWith(cacheFirst(TILES, req, TILE_LIMIT));
-  else if (url.hostname === 'unpkg.com' || (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/'))) e.respondWith(cacheFirst(LIBS, req));
+  if (url.origin === self.location.origin) e.respondWith(networkFirst(e));
+  else if (url.hostname === 'tile.openstreetmap.org' || url.hostname === 'tiles.openfreemap.org') e.respondWith(cacheFirst(e, TILES, TILE_LIMIT));
+  else if (url.hostname === 'unpkg.com' || (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/'))) e.respondWith(cacheFirst(e, LIBS));
   // Everything else (the live Firebase connection) goes straight to the network.
 });
