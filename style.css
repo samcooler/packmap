@@ -101,11 +101,30 @@ button { cursor: pointer; }
 .pin-wrap { background: none; border: 0; }
 .pin { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
   display: flex; flex-direction: column; align-items: center; pointer-events: auto; }
-.pin .pd { width: 20px; height: 20px; border-radius: 50%; background: var(--c);
-  border: 3px solid #fff; box-shadow: 0 0 14px 3px var(--c); }
-.pin .lbl { position: absolute; top: 24px; white-space: nowrap; font-size: 13px; font-weight: 700;
+.pin .lbl { position: absolute; top: 46px; white-space: nowrap; font-size: 13px; font-weight: 700;
   color: #fff; background: rgba(0,0,0,.72); border-radius: 8px; padding: 2px 7px; }
-.pin.self .pd { border-color: #0b0d12; outline: 2px solid #fff; }
-.pin.away .pd { background: transparent; border-color: var(--c); box-shadow: none; }
+.pin.self .av { outline: 2px solid #fff; outline-offset: 2px; }
 .pin.away .lbl { color: #c5cad3; font-weight: 500; }
-.pin.sel .pd { transform: scale(1.25); }
+.pin.sel .av { transform: scale(1.2); }
+
+/* Avatar: chosen icon inside a ring of the chosen colour */
+.av { flex: none; width: 42px; height: 42px; border-radius: 50%; background: #10131a;
+  border: 4px solid var(--c, #fff); box-shadow: 0 0 12px 2px var(--c, #fff);
+  display: grid; place-items: center; font-size: 22px; line-height: 1; }
+.av.sm { width: 32px; height: 32px; border-width: 3px; font-size: 16px; box-shadow: 0 0 6px var(--c, #fff); }
+.av.lg { width: 68px; height: 68px; border-width: 6px; font-size: 36px; }
+.away .av, .av.gone { box-shadow: none; border-style: dashed; }
+.away .av > span, .av.gone > span { filter: grayscale(1); opacity: .65; }
+
+/* Icon + colour pickers */
+.pick-row { display: flex; gap: 14px; align-items: center; margin-top: 8px; }
+.icons { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 4px;
+  max-height: 152px; overflow-y: auto; }
+.icon-opt { height: 40px; padding: 0; font-size: 22px; line-height: 1; background: none;
+  border: 2px solid transparent; border-radius: 10px; }
+.icon-opt.on { border-color: #fff; background: rgba(255,255,255,.1); }
+.swatch.custom { position: relative; overflow: hidden; margin: 0 !important;
+  background: conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.swatch.custom.on { background: var(--c); }
+.card .swatch.custom input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
+  padding: 0; border: 0; opacity: 0; cursor: pointer; }

@@ -7,6 +7,7 @@
         "members": {
           "$uid": {
             "n": { ".validate": "newData.isString() && newData.val().length <= 20" },
+            "i": { ".validate": "newData.isString() && newData.val().length <= 8" },
             "c": { ".validate": "newData.isString() && newData.val().length <= 7" },
             "la": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
             "lo": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },

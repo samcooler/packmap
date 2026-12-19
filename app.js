@@ -1,6 +1,7 @@
 import { firebaseConfig } from './config.js';
 
 const COLORS = ['#ff5d5d', '#ffa53d', '#ffe14d', '#6be675', '#3dd6d0', '#5aa2ff', '#b18cff', '#ff7ad1'];
+const ICONS = ['🐺', '🦊', '🐻', '🐼', '🐯', '🦁', '🐸', '🐙', '🦉', '🦇', '🦄', '🐝', '🦋', '🐢', '🐬', '🦖', '🐧', '🦩', '👽', '🤖', '👻', '💀', '🎃', '🍄', '🌵', '🌈', '🔥', '⚡', '⭐', '🌙', '💎', '🍕', '🎈', '🎧', '🚀'];
 const TTLS = [[0, 'Disappear right away'], [15, '15 minutes'], [60, '1 hour'], [240, '4 hours'], [720, '12 hours']];
 const STALE_MS = 45_000;        // no update for this long = treated as having left
 const PUBLISH_MS = 3_000;       // at most one upload per this interval
@@ -12,6 +13,7 @@ const FIREBASE_V = '10.14.1';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const okColor = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#ffffff');
+const okIcon = (i) => (ICONS.includes(i) ? i : ICONS[0]);   // only known icons are ever drawn
 const r5 = (n) => Math.round(n * 1e5) / 1e5;
 const imperial = /^en-(US|LR|MM)/.test(navigator.language || '');
 
@@ -23,7 +25,7 @@ const randId = (n) => {
   return [...crypto.getRandomValues(new Uint8Array(n))].map((b) => abc[b % abc.length]).join('');
 };
 
-const me = Object.assign({ id: randId(12), name: '', color: COLORS[Math.floor(Math.random() * COLORS.length)], ttl: 60, wake: true },
+const me = Object.assign({ id: randId(12), name: '', icon: ICONS[Math.floor(Math.random() * ICONS.length)], color: COLORS[Math.floor(Math.random() * COLORS.length)], ttl: 60, wake: true },
   load('packmap.me', {}));
 const saveMe = () => save('packmap.me', me);
 
@@ -102,15 +104,15 @@ function localStore(group, uid) {
     startBots(c) {
       if (Object.keys(bots).length) return;
       const walk = (la, lo, n, step) => { const tr = []; for (let i = 0; i < n; i++) { la += (Math.random() - .3) * step; lo += (Math.random() - .5) * step; tr.push([r5(la), r5(lo), 0]); } return tr; };
-      const mk = (id, n, c2, dLa, dLo, live, agoMin) => {
+      const mk = (id, n, i, c2, dLa, dLo, live, agoMin) => {
         const tr = walk(c.la + dLa, c.lo + dLo, 14, 0.0004), t = Date.now() - agoMin * 60000;
         tr.forEach((p, i) => { p[2] = t - (tr.length - i) * 40000; });
         const last = tr[tr.length - 1];
-        bots[id] = { n, c: c2, la: last[0], lo: last[1], ac: 15, live, ttl: 60, tr, t };
+        bots[id] = { n, i, c: c2, la: last[0], lo: last[1], ac: 15, live, ttl: 60, tr, t };
       };
-      mk('bot1', 'Juno (demo)', '#ff7ad1', 0.003, 0.002, true, 0);
-      mk('bot2', 'Kai (demo)', '#6be675', -0.002, 0.004, true, 0);
-      mk('bot3', 'Rio (demo)', '#ffa53d', 0.001, -0.005, false, 12);
+      mk('bot1', 'Juno (demo)', '🦊', '#ff7ad1', 0.003, 0.002, true, 0);
+      mk('bot2', 'Kai (demo)', '🦉', '#6be675', -0.002, 0.004, true, 0);
+      mk('bot3', 'Rio (demo)', '👻', '#ffa53d', 0.001, -0.005, false, 12);
       setInterval(() => {
         for (const b of [bots.bot1, bots.bot2]) {
           b.la = r5(b.la + (Math.random() - .45) * 0.00012); b.lo = r5(b.lo + (Math.random() - .5) * 0.00012);
@@ -151,7 +153,7 @@ function statusOf(uid, m, now) {
 
 function everyone() {
   const all = { ...members };
-  if (pos) all[me.id] = { n: me.name, c: me.color, la: pos.la, lo: pos.lo, ac: pos.ac, live: true, ttl: me.ttl, tr: trail, t: store.now() };
+  if (pos) all[me.id] = { n: me.name, i: me.icon, c: me.color, la: pos.la, lo: pos.lo, ac: pos.ac, live: true, ttl: me.ttl, tr: trail, t: store.now() };
   else delete all[me.id];
   return all;
 }
@@ -164,9 +166,9 @@ function render() {
     const st = statusOf(uid, m, now);
     if (!st) continue;
     seen.add(uid);
-    const self = uid === me.id, color = okColor(m.c), name = String(m.n || '?').slice(0, 20);
+    const self = uid === me.id, color = okColor(m.c), icon = okIcon(m.i), name = String(m.n || '?').slice(0, 20);
     const ago = st.live ? '' : fmtAgo(st.age);
-    list.push({ uid, m, st, self, color, name, ago });
+    list.push({ uid, m, st, self, color, icon, name, ago });
 
     let ly = layers.get(uid);
     if (!ly) {
@@ -178,13 +180,13 @@ function render() {
       ly.marker.on('click', (e) => { L.DomEvent.stopPropagation(e); select(uid); });
       layers.set(uid, ly);
     }
-    const key = [name, color, ago, self, selected === uid].join('|');
+    const key = [name, icon, color, ago, self, selected === uid].join('|');
     if (key !== ly.key) {
       ly.key = key;
       const cls = `pin${st.live ? '' : ' away'}${self ? ' self' : ''}${selected === uid ? ' sel' : ''}`;
       ly.marker.setIcon(L.divIcon({
         className: 'pin-wrap', iconSize: [0, 0],
-        html: `<div class="${cls}" style="--c:${color}"><span class="pd"></span><span class="lbl">${esc(self ? 'You' : name)}${ago ? ` · ${esc(ago)}` : ''}</span></div>`,
+        html: `<div class="${cls}" style="--c:${color}"><span class="av"><span>${icon}</span></span><span class="lbl">${esc(self ? 'You' : name)}${ago ? ` · ${esc(ago)}` : ''}</span></div>`,
       }));
       ly.marker.setZIndexOffset(self ? 1000 : st.live ? 500 : 0);
       ly.line.setStyle({ color, opacity: st.live ? .75 : .5 });
@@ -232,12 +234,12 @@ function renderChips(list) {
       b.onclick = () => { const l = layers.get(x.uid); select(x.uid); if (l) map.setView(l.marker.getLatLng(), Math.max(map.getZoom(), 16)); };
       chipEls.set(x.uid, b);
     }
-    const key = [x.name, x.color, x.self, x.st.live, selected === x.uid, subline(x)].join('|');
+    const key = [x.name, x.icon, x.color, x.self, x.st.live, selected === x.uid, subline(x)].join('|');
     if (b.dataset.key !== key) {
       b.dataset.key = key;
       b.className = `chip${x.st.live ? '' : ' away'}${selected === x.uid ? ' sel' : ''}`;
       b.style.setProperty('--c', x.color);
-      b.innerHTML = `<span class="dot"></span><span><div class="nm">${esc(x.self ? `${x.name} (you)` : x.name)}</div><div class="sub">${esc(subline(x))}</div></span>`;
+      b.innerHTML = `<span class="av sm"><span>${x.icon}</span></span><span><div class="nm">${esc(x.self ? `${x.name} (you)` : x.name)}</div><div class="sub">${esc(subline(x))}</div></span>`;
     }
     if (box.children[i] !== b) box.insertBefore(b, box.children[i] || null);
   });
@@ -249,7 +251,8 @@ function renderSheet(list) {
   const x = list.find((y) => y.uid === selected);
   $('sheet').hidden = !x;
   if (!x) return;
-  $('sheet-dot').style.setProperty('--c', x.color);
+  $('sheet-dot').style.setProperty('--c', x.color); $('sheet-dot').firstChild.textContent = x.icon;
+  $('sheet-dot').classList.toggle('gone', !x.st.live);
   $('sheet-name').textContent = x.self ? `${x.name} (you)` : x.name;
   $('sheet-sub').textContent = subline(x) + (x.m.ac > 25 && x.st.live ? ` · ±${fmtDist(x.m.ac)}` : '');
   $('sheet-dir').hidden = x.self;
@@ -291,7 +294,7 @@ function schedulePublish() {
 function publish() {
   if (!store || !pos || document.hidden) return;
   lastPub = Date.now();
-  Promise.resolve(store.write({ n: me.name, c: me.color, la: pos.la, lo: pos.lo, ac: pos.ac, live: true, ttl: me.ttl, tr: trail }))
+  Promise.resolve(store.write({ n: me.name, i: me.icon, c: me.color, la: pos.la, lo: pos.lo, ac: pos.ac, live: true, ttl: me.ttl, tr: trail }))
     .catch((e) => banner('net', `Can't save location (${e.code || e.message})`));
 }
 
@@ -330,14 +333,43 @@ async function syncWake() {
 }
 
 // ---------- UI wiring ----------
-function swatches(box, onPick) {
-  const draw = () => box.replaceChildren(...COLORS.map((c) => {
+/** Icon grid + ring colour (presets or any colour) with a live preview. prefix is "welcome" or "set". */
+function pickers(prefix, onPick) {
+  const iconBox = $(`${prefix}-icons`), colorBox = $(`${prefix}-swatches`), prev = $(`${prefix}-preview`);
+  const btn = (cls, on, label) => {
     const b = document.createElement('button');
-    b.type = 'button'; b.className = `swatch${c === me.color ? ' on' : ''}`; b.style.setProperty('--c', c);
-    b.setAttribute('aria-label', `Colour ${c}`);
-    b.onclick = () => { me.color = c; draw(); onPick?.(); };
+    b.type = 'button'; b.className = `${cls}${on ? ' on' : ''}`; b.setAttribute('aria-label', label);
     return b;
-  }));
+  };
+  const preview = () => { prev.style.setProperty('--c', me.color); prev.firstChild.textContent = me.icon; };
+  const draw = () => {
+    preview();
+    iconBox.replaceChildren(...ICONS.map((ic) => {
+      const b = btn('icon-opt', ic === me.icon, `Icon ${ic}`);
+      b.textContent = ic;
+      b.onclick = () => { me.icon = ic; draw(); onPick?.(); };
+      return b;
+    }));
+    const sw = COLORS.map((c) => {
+      const b = btn('swatch', c === me.color, `Colour ${c}`);
+      b.style.setProperty('--c', c);
+      b.onclick = () => { me.color = c; draw(); onPick?.(); };
+      return b;
+    });
+    // Last swatch opens the phone's own colour picker for any colour at all.
+    const any = document.createElement('label'), inp = document.createElement('input');
+    const custom = !COLORS.includes(me.color);
+    any.className = `swatch custom${custom ? ' on' : ''}`; any.style.setProperty('--c', me.color);
+    inp.type = 'color'; inp.value = okColor(me.color); inp.setAttribute('aria-label', 'Any colour');
+    inp.oninput = () => {                       // no redraw here: that would close the open picker
+      me.color = okColor(inp.value); preview();
+      colorBox.querySelectorAll('.on').forEach((e) => e.classList.remove('on'));
+      any.classList.add('on'); any.style.setProperty('--c', me.color);
+    };
+    inp.onchange = () => { me.color = okColor(inp.value); draw(); onPick?.(); };
+    any.append(inp);
+    colorBox.replaceChildren(...sw, any);
+  };
   draw();
 }
 
@@ -359,7 +391,7 @@ function wireUi() {
   const changed = () => { saveMe(); render(); publish(); };
   $('btn-settings').onclick = () => {
     $('set-name').value = me.name; $('set-ttl').value = me.ttl; $('set-wake').checked = me.wake;
-    swatches($('set-swatches'), changed);
+    pickers('set', changed);
     $('settings').hidden = false;
   };
   $('settings-close').onclick = () => { $('settings').hidden = true; };
@@ -369,7 +401,7 @@ function wireUi() {
   $('set-ttl').onchange = (e) => { me.ttl = Number(e.target.value); changed(); };
   $('set-wake').onchange = (e) => { me.wake = e.target.checked; saveMe(); syncWake(); };
   $('btn-leave').onclick = async () => {
-    if (!confirm('Leave this pack? Your dot and trace disappear for everyone.')) return;
+    if (!confirm('Leave this pack? Your icon and trace disappear for everyone.')) return;
     try { await store.remove(me.id); } catch { /* offline */ }
     localStorage.removeItem('packmap.group'); localStorage.removeItem(trailKey());
     location.hash = ''; location.reload();
@@ -401,10 +433,10 @@ function welcome() {
     const creating = !gid;
     $('welcome-msg').textContent = creating
       ? 'Start a pack, then send the link to your friends so you can all find each other.'
-      : 'You\'ve been invited to a pack. Pick a name so your friends know which dot is you.';
+      : 'You\'ve been invited to a pack. Pick a name and icon so your friends know which one is you.';
     $('welcome-go').textContent = creating ? 'Start a pack' : 'Join the pack';
     $('in-name').value = me.name;
-    swatches($('welcome-swatches'));
+    pickers('welcome');
     $('welcome').hidden = false;
     $('welcome-form').onsubmit = (e) => {
       e.preventDefault();

@@ -35,7 +35,7 @@
 <div id="bottom" hidden>
   <section id="sheet" hidden>
     <div class="sheet-head">
-      <span class="dot" id="sheet-dot"></span>
+      <span class="av" id="sheet-dot"><span></span></span>
       <div class="grow">
         <div id="sheet-name"></div>
         <div id="sheet-sub" class="dim"></div>
@@ -60,7 +60,12 @@
     <label>Your name
       <input id="in-name" maxlength="20" autocomplete="nickname" required placeholder="e.g. Sam">
     </label>
-    <div class="label">Your colour</div>
+    <div class="label">Your icon</div>
+    <div class="pick-row">
+      <span class="av lg" id="welcome-preview"><span></span></span>
+      <div class="icons" id="welcome-icons"></div>
+    </div>
+    <div class="label">Ring colour <span class="small">(last one: any colour)</span></div>
     <div class="swatches" id="welcome-swatches"></div>
     <button class="action primary big" id="welcome-go" type="submit">Join</button>
     <p class="dim small">Your location is shared with this pack only while Packmap is open on your screen.</p>
@@ -74,7 +79,12 @@
     <label>Your name
       <input id="set-name" maxlength="20">
     </label>
-    <div class="label">Your colour</div>
+    <div class="label">Your icon</div>
+    <div class="pick-row">
+      <span class="av lg" id="set-preview"><span></span></span>
+      <div class="icons" id="set-icons"></div>
+    </div>
+    <div class="label">Ring colour <span class="small">(last one: any colour)</span></div>
     <div class="swatches" id="set-swatches"></div>
     <label>After I leave, keep my trace for
       <select id="set-ttl"></select>
