@@ -91,7 +91,7 @@
               ".validate": "newData.isString() && newData.val().length <= 7"
             },
             "x": {
-              ".validate": "newData.isString() && newData.val().length <= 40"
+              ".validate": "newData.isString() && newData.val().length <= 50"
             },
             "la": {
               ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90"

@@ -4,6 +4,8 @@ const COLORS = ['#ff5d5d', '#ffa53d', '#ffe14d', '#6be675', '#3dd6d0', '#5aa2ff'
 const ICONS = ['🐺', '🦊', '🐻', '🐼', '🐯', '🦁', '🐸', '🐙', '🦉', '🦇', '🦄', '🐝', '🦋', '🐢', '🐬', '🦖', '🐧', '🦩', '👽', '🤖', '👻', '💀', '🎃', '🍄', '🌵', '🌈', '🔥', '⚡', '⭐', '🌙', '💎', '🍕', '🎈', '🎧', '🚀'];
 const SOUNDS = [['chime', 'Chime'], ['howl', 'Wolf howl']];   // ping sounds a pack can use
 const MARK_COOLDOWN_MS = 20 * 60_000;   // one pin per person per this long
+const NOTE_MAX = 50;                    // longest note on a pin
+const STAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l3.1 6.5 7.1.9-5.2 4.9 1.3 7-6.3-3.4-6.3 3.4 1.3-7L1.8 9.2l7.1-.9z"/></svg>';
 const MARK_KEEP_MS = 3 * 3_600_000;     // pins disappear after this long
 // Outlines an owner can switch on for a pack. Points are [lat, lng] corners, joined in order.
 const OVERLAYS = {
@@ -201,7 +203,7 @@ const tracks = new Map();   // uid -> screen-off fixes [{ la, lo, ac, t }], olde
 const watched = new Set();
 const layers = new Map();
 let packMeta = {}, myAuth = null;   // pack-wide settings, and this device's sign-in id (null until signed in)
-let marks = {}, placing = false, overlayLayer = null;
+let marks = {}, placing = false, overlayLayer = null, pendingMark = null;
 const markLayers = new Map();   // mark id -> { marker, key }
 let lastList = [];           // what render() last drew, for looking up who pinged   // uid -> { marker, line, circle, key }
 
@@ -279,6 +281,31 @@ function statusOf(uid, m, now) {
   if (age > keepMin(m) * 60000) return null;
   return { live: false, bg: !!m.bg, fresh: !!m.bg && age < BG_FRESH_MS, age };
 }
+
+// Recent positions seen for each member on this device, to tell walking from standing.
+const recent = new Map();   // uid -> [[la, lo, t]], oldest first
+const MOVE_M = 25;          // moved further than this in the last minute or two = on the move
+function noteSeen(uid, m, t) {
+  const h = recent.get(uid) || [];
+  const last = h[h.length - 1];
+  if (!last || t - last[2] > 10_000 || dist(m, { la: last[0], lo: last[1] }) > 5) h.push([m.la, m.lo, t]);
+  while (h.length && t - h[0][2] > 240_000) h.shift();
+  recent.set(uid, h);
+}
+/** 'moving' (with a compass heading), 'still', or 'off' for someone who is not being tracked right now. */
+function motionOf(uid, m, st, now) {
+  if (!st.fresh) return { state: 'off' };
+  const t = st.live ? now : (m.t || now);
+  if (st.live) noteSeen(uid, m, now);
+  const pts = [...(Array.isArray(m.tr) ? m.tr.filter(Array.isArray) : []), ...(recent.get(uid) || [])]
+    .filter((p) => t - p[2] >= 30_000 && t - p[2] <= 180_000).sort((a, b) => b[2] - a[2]);
+  const from = pts[0] && { la: pts[0][0], lo: pts[0][1] };
+  if (!from || dist(from, m) < MOVE_M) return { state: 'still' };
+  const rad = Math.PI / 180, dLo = (m.lo - from.lo) * rad;
+  const y = Math.sin(dLo) * Math.cos(m.la * rad);
+  const x = Math.cos(from.la * rad) * Math.sin(m.la * rad) - Math.sin(from.la * rad) * Math.cos(m.la * rad) * Math.cos(dLo);
+  return { state: 'moving', heading: (Math.round(Math.atan2(y, x) / rad / 30) * 30 + 360) % 360 };
+}
 const keepMin = (m) => (m.bg ? Math.max(m.ttl || 0, 15) : (m.ttl || 0));
 
 /** Fixes that arrived from OwnTracks while a member's screen was off. */
@@ -319,7 +346,8 @@ function render() {
     seen.add(uid);
     const self = uid === me.id, color = okColor(m.c), icon = okIcon(m.i), name = String(m.n || '?').slice(0, 20);
     const ago = st.live ? '' : fmtAgo(st.age);
-    list.push({ uid, m, st, self, color, icon, name, ago });
+    const mo = motionOf(uid, m, st, now);
+    list.push({ uid, m, st, mo, self, color, icon, name, ago });
 
     let ly = layers.get(uid);
     if (!ly) {
@@ -331,13 +359,13 @@ function render() {
       ly.marker.on('click', (e) => { L.DomEvent.stopPropagation(e); select(uid); });
       layers.set(uid, ly);
     }
-    const key = [name, icon, color, ago, self, st.fresh, selected === uid].join('|');
+    const key = [name, icon, color, ago, self, st.fresh, mo.state, mo.heading, selected === uid].join('|');
     if (key !== ly.key) {
       ly.key = key;
-      const cls = `pin${st.fresh ? '' : ' away'}${self ? ' self' : ''}${selected === uid ? ' sel' : ''}`;
+      const cls = `pin ${mo.state}${st.fresh ? '' : ' away'}${self ? ' self' : ''}${selected === uid ? ' sel' : ''}`;
       ly.marker.setIcon(L.divIcon({
         className: 'pin-wrap', iconSize: [0, 0],
-        html: `<div class="${cls}" style="--c:${color}"><span class="av"><span>${icon}</span></span><span class="lbl">${esc(self ? 'You' : name)}${ago ? ` · ${esc(ago)}` : ''}</span></div>`,
+        html: `<div class="${cls}" style="--c:${color}">${mo.state === 'moving' ? `<i class="hd" style="--h:${mo.heading}deg"></i>` : ''}<span class="av"><span>${icon}</span></span><span class="lbl">${esc(self ? 'You' : name)}${ago ? ` · ${esc(ago)}` : ''}</span></div>`,
       }));
       ly.marker.setZIndexOffset(self ? 1000 : st.fresh ? 500 : 0);
       ly.line.setStyle({ color, opacity: st.fresh ? .75 : .5 });
@@ -370,7 +398,8 @@ function render() {
 }
 
 function subline(x) {
-  const parts = [x.st.live ? (x.self ? 'sharing now' : 'here now') : x.st.bg ? `screen off · ${x.ago}` : `left ${x.ago}`];
+  const how = x.mo.state === 'moving' ? 'on the move' : 'staying put';
+  const parts = [x.st.live ? (x.self ? `sharing · ${how}` : how) : x.st.bg ? `screen off · ${x.ago}${x.st.fresh ? ` · ${how}` : ''}` : `offline · left ${x.ago}`];
   if (!x.self && pos) parts.push(fmtDist(dist(pos, x.m)));
   return parts.join(' · ');
 }
@@ -387,10 +416,10 @@ function renderChips(list) {
       b.onclick = () => { const l = layers.get(x.uid); select(x.uid); if (l) map.setView(l.marker.getLatLng(), Math.max(map.getZoom(), 16)); };
       chipEls.set(x.uid, b);
     }
-    const key = [x.name, x.icon, x.color, x.self, x.st.fresh, selected === x.uid, subline(x)].join('|');
+    const key = [x.name, x.icon, x.color, x.self, x.st.fresh, x.mo.state, selected === x.uid, subline(x)].join('|');
     if (b.dataset.key !== key) {
       b.dataset.key = key;
-      b.className = `chip${x.st.fresh ? '' : ' away'}${selected === x.uid ? ' sel' : ''}`;
+      b.className = `chip ${x.mo.state}${x.st.fresh ? '' : ' away'}${selected === x.uid ? ' sel' : ''}`;
       b.style.setProperty('--c', x.color);
       b.innerHTML = `<span class="av sm"><span>${x.icon}</span></span><span><div class="nm">${esc(x.self ? `${x.name} (you)` : x.name)}</div><div class="sub">${esc(subline(x))}</div></span>`;
     }
@@ -407,7 +436,7 @@ function renderSheet(list) {
   $('sheet').hidden = !x;
   if (!x) return;
   $('sheet-dot').style.setProperty('--c', x.color); $('sheet-dot').firstChild.textContent = x.icon;
-  $('sheet-dot').classList.toggle('gone', !x.st.fresh);
+  $('sheet-dot').classList.toggle('gone', !x.st.fresh); $('sheet-dot').classList.toggle('going', x.mo.state === 'moving');
   $('sheet-name').textContent = x.self ? `${x.name} (you)` : x.name;
   $('sheet-sub').textContent = subline(x) + (x.m.ac > 25 && x.st.live ? ` · ±${fmtDist(x.m.ac)}` : '');
   if (okAuth(x.m.au) && isOwner(x.m.au)) $('sheet-sub').textContent += ' · pack owner';
@@ -442,12 +471,13 @@ function renderMarks() {
       ly.marker.on('click', (e) => { L.DomEvent.stopPropagation(e); select(`mark:${id}`); });
       markLayers.set(id, ly);
     }
-    const note = String(m.x || '').slice(0, 40), sel = selected === `mark:${id}`, key = [note, m.c, m.i, sel].join('|');
+    const full = String(m.x || '').slice(0, NOTE_MAX), note = full.length > 26 ? `${full.slice(0, 25).trimEnd()}…` : full;
+    const sel = selected === `mark:${id}`, key = [note, sel].join('|');
     if (key !== ly.key) {
       ly.key = key;
       ly.marker.setIcon(L.divIcon({
         className: 'pin-wrap', iconSize: [0, 0],
-        html: `<div class="mark${sel ? ' sel' : ''}" style="--c:${okColor(m.c)}"><span class="drop"><span>${okIcon(m.i)}</span></span>${note ? `<span class="lbl">${esc(note)}</span>` : ''}</div>`,
+        html: `<div class="mark${sel ? ' sel' : ''}"><span class="star">${STAR_SVG}</span>${note ? `<span class="lbl">${esc(note)}</span>` : ''}</div>`,
       }));
     }
   }
@@ -460,37 +490,45 @@ function renderMarkSheet(id) {
   if ($('sheet').hidden) return;
   const who = m.u === me.id ? 'you' : String(m.n || '?').slice(0, 20);
   $('sheet-dot').style.setProperty('--c', okColor(m.c)); $('sheet-dot').firstChild.textContent = okIcon(m.i);
-  $('sheet-dot').classList.remove('gone');
-  $('sheet-name').textContent = `📍 ${String(m.x || '').slice(0, 40) || 'Pin'}`;
-  $('sheet-sub').textContent = `Dropped by ${who} · ${fmtAgo(store.now() - (Number(m.t) || 0))}${pos ? ` · ${fmtDist(dist(pos, m))}` : ''}`;
+  $('sheet-dot').classList.remove('gone', 'going');
+  $('sheet-name').textContent = `⭐ ${String(m.x || '').slice(0, NOTE_MAX) || 'Starred spot'}`;
+  $('sheet-sub').textContent = `Left by ${who} · ${fmtAgo(store.now() - (Number(m.t) || 0))}${pos ? ` · ${fmtDist(dist(pos, m))}` : ''}`;
   $('sheet-dir').hidden = false;
   $('sheet-dir').href = `https://www.google.com/maps/dir/?api=1&destination=${m.la},${m.lo}&travelmode=walking`;
   $('sheet-center').onclick = () => map.setView([m.la, m.lo], Math.max(map.getZoom(), 17));
   $('sheet-owner').hidden = true;
   $('sheet-remove').hidden = !(m.u === me.id || isOwner());
-  $('sheet-remove').onclick = () => { Promise.resolve(store.removeMark(id)).catch(() => toast('Could not remove the pin')); select(null); };
+  $('sheet-remove').onclick = () => { Promise.resolve(store.removeMark(id)).catch(() => toast('Could not remove the star')); select(null); };
 }
 
 function setPlacing(on) {
   placing = on;
-  banner('mark', on ? 'Tap the map where you want your pin. Tap the pin button again to cancel.' : null);
+  banner('mark', on ? 'Tap the map where you want your star. Tap the star button again to cancel.' : null);
   $('btn-mark').classList.toggle('on', on); $('map').classList.toggle('placing', on);
 }
 
 function startMark() {
   if (placing) return setPlacing(false);
   const wait = MARK_COOLDOWN_MS - (Date.now() - load(lastMarkKey(), 0));
-  if (wait > 0) return toast(`You can drop your next pin in ${Math.ceil(wait / 60000)} min`);
+  if (wait > 0) return toast(`You can leave your next star in ${Math.ceil(wait / 60000)} min`);
   setPlacing(true);
 }
 
 function dropMark(latlng) {
   setPlacing(false);
-  const note = prompt('Label for this pin (optional):', '');
-  if (note === null) return;                                   // cancelled
+  pendingMark = latlng;
+  $('note-text').value = ''; $('note-count').textContent = `0 / ${NOTE_MAX}`;
+  $('note').hidden = false;
+  setTimeout(() => $('note-text').focus(), 50);
+}
+
+function saveMark() {
+  const at = pendingMark, note = $('note-text').value.trim().slice(0, NOTE_MAX);
+  pendingMark = null; $('note').hidden = true;
+  if (!at) return;
   save(lastMarkKey(), Date.now());
-  Promise.resolve(store.addMark({ u: me.id, n: me.name, i: me.icon, c: okColor(me.color), la: r5(latlng.lat), lo: r5(latlng.lng), x: note.trim().slice(0, 40) }))
-    .then(() => toast('Pin dropped'), () => { localStorage.removeItem(lastMarkKey()); toast('Could not drop the pin'); });
+  Promise.resolve(store.addMark({ u: me.id, n: me.name, i: me.icon, c: okColor(me.color), la: r5(at.lat), lo: r5(at.lng), x: note }))
+    .then(() => toast('Star dropped'), () => { localStorage.removeItem(lastMarkKey()); toast('Could not drop the star'); });
 }
 
 // ---------- pack outline ----------
@@ -498,7 +536,16 @@ function drawOverlay() {
   overlayLayer?.remove(); overlayLayer = null;
   const o = OVERLAYS[packMeta.overlay];
   $('set-overlay').value = o ? packMeta.overlay : '';
-  if (o && map) overlayLayer = L.polygon(o.points, { color: '#fff', weight: 3, opacity: .85, fill: false, interactive: false }).addTo(map);
+  if (!o || !map) return;
+  if (!map.getPane('mask')) map.createPane('mask').style.zIndex = 250;   // above the map, below traces and people
+  map.getPane('mask').style.pointerEvents = 'none';
+  const world = [[-89, -540], [89, -540], [89, 540], [-89, 540]];
+  overlayLayer = L.layerGroup([
+    // Everything outside the area fades into the dark.
+    L.polygon([world, o.points], { pane: 'mask', stroke: false, fillColor: '#05030b', fillOpacity: .68, interactive: false }),
+    L.polygon(o.points, { pane: 'mask', color: '#c9a2ff', weight: 11, opacity: .22, fill: false, interactive: false }),
+    L.polygon(o.points, { pane: 'mask', color: '#fff', weight: 3, opacity: .9, fill: false, interactive: false }),
+  ]).addTo(map);
 }
 
 function fitAll() {
@@ -722,6 +769,10 @@ function wireUi() {
   $('btn-fit').onclick = fitAll;
   $('btn-ping').onclick = sendPing;
   $('btn-mark').onclick = startMark;
+  $('note-text').maxLength = NOTE_MAX;
+  $('note-text').oninput = (e) => { $('note-count').textContent = `${e.target.value.length} / ${NOTE_MAX}`; };
+  $('note-form').onsubmit = (e) => { e.preventDefault(); saveMark(); };
+  $('note-cancel').onclick = () => { pendingMark = null; $('note').hidden = true; };
   $('btn-me').onclick = () => { if (pos) map.setView([pos.la, pos.lo], Math.max(map.getZoom(), 17)); };
   $('sheet-close').onclick = () => select(null);
 

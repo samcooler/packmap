@@ -84,12 +84,20 @@ The pack code in the link (`#g=...`) is the only key. Anyone with the link can s
 Codes are random by default. When starting a pack you can choose your own (6 to 40 letters, numbers
 or dashes), which gives a link like `packmap.samcooler.com/#howl-2026` but can be guessed.
 
-## Pins and outlines
+## How people look on the map
 
-- **Pins:** tap the pin button, then the map, to mark a spot for the pack with an optional label. Tapping a
-  pin shows who dropped it and offers directions. One pin per person every 20 minutes (enforced in the
-  app, not the database); pins disappear after 3 hours, and the dropper or a pack owner can remove one sooner.
-- **Outlines:** a pack owner can switch on a boundary drawn on everyone's map. Outlines are defined in
+- **On the move:** the ring breathes and an arrow shows which way they are heading (moved more than 25 m
+  in the last minute or so).
+- **Staying put:** a steady glowing ring.
+- **Offline:** a smaller dashed ring with a grey icon and how long ago they were last seen.
+
+## Stars and outlines
+
+- **Stars:** tap the star button, then the map, to mark a spot for the pack with an optional note of up to
+  50 characters. Tapping a star shows the note, who left it, and directions. One star per person every
+  20 minutes (enforced in the app, not the database); stars disappear after 3 hours, and whoever left one
+  or a pack owner can remove it sooner.
+- **Outlines:** a pack owner can switch on a boundary drawn on everyone's map; everything outside it is dimmed. Outlines are defined in
   `OVERLAYS` at the top of `app.js` as lists of `[lat, lng]` corners.
 
 ## Pack owners

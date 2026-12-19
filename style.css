@@ -1,5 +1,5 @@
 :root {
-  --bg: #0b0d12;
+  --bg: #120d22;
   --panel: rgba(18, 21, 29, 0.92);
   --line: rgba(255, 255, 255, 0.12);
   --text: #f2f4f8;
@@ -153,16 +153,30 @@ body.raster .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness
 #sheet-owner { margin-top: 10px; }
 .card select:disabled { opacity: .55; }
 
-/* Dropped pins */
-#btn-mark { font-size: 22px; padding: 0; }
+/* Starred spots */
+#btn-mark { display: grid; place-items: center; padding: 0; }
+#btn-mark svg { width: 26px; height: 26px; fill: #ffd24a; filter: drop-shadow(0 0 4px rgba(255,200,60,.7)); }
 #btn-mark.on { background: #fff; }
 #map.placing { cursor: crosshair; }
 .mark { position: absolute; left: 0; top: 0; pointer-events: auto; }
-.mark .drop { position: absolute; left: -17px; top: -41px; width: 34px; height: 34px; background: #10131a;
-  border: 3px solid var(--c, #fff); border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
-  display: grid; place-items: center; box-shadow: 0 0 8px var(--c, #fff); }
-.mark .drop > span { transform: rotate(45deg); font-size: 16px; line-height: 1; }
-.mark .lbl { position: absolute; top: 4px; left: 0; transform: translateX(-50%); white-space: nowrap; font-size: 12px;
-  font-weight: 600; color: #fff; background: rgba(0,0,0,.72); border-radius: 8px; padding: 2px 7px; }
-.mark.sel .drop { border-width: 4px; background: #2a2f3d; }
+.mark .star { position: absolute; left: -19px; top: -19px; width: 38px; height: 38px;
+  filter: drop-shadow(0 0 6px rgba(255,196,50,.95)) drop-shadow(0 1px 1px #000); animation: twinkle 2.8s ease-in-out infinite; }
+.mark .star svg { width: 100%; height: 100%; fill: #ffd24a; stroke: #fff3c4; stroke-width: 1; stroke-linejoin: round; }
+.mark .lbl { position: absolute; top: 20px; left: 0; transform: translateX(-50%); white-space: nowrap; font-size: 12px;
+  font-weight: 600; color: #ffe9a8; background: rgba(0,0,0,.72); border-radius: 8px; padding: 2px 7px; }
+.mark.sel .star { transform: scale(1.3); animation: none; }
+@keyframes twinkle { 0%, 100% { transform: scale(1) rotate(0); } 50% { transform: scale(1.12) rotate(8deg); } }
+#note-count { margin: 6px 0 0; text-align: right; }
+
+/* How someone is doing: moving (breathing ring + arrow), staying put (steady glow), offline (dashed, grey, small) */
+.moving .av, .av.going { animation: stride 1.1s ease-in-out infinite; }
+@keyframes stride { 0%, 100% { box-shadow: 0 0 6px 1px var(--c, #fff); } 50% { box-shadow: 0 0 20px 7px var(--c, #fff); } }
+.pin .hd { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform: rotate(var(--h, 0deg)); }
+.pin .hd::after { content: ''; position: absolute; left: -9px; top: -41px; border: 9px solid transparent;
+  border-top-width: 0; border-bottom: 13px solid var(--c, #fff); filter: drop-shadow(0 0 3px var(--c, #fff)); }
+.pin.sel .hd::after { top: -46px; }
+.pin.away { opacity: .8; }
+.pin.away .av { transform: scale(.82); }
+.pin.away.sel .av { transform: scale(1); }
+@media (prefers-reduced-motion: reduce) { .moving .av, .av.going, .mark .star { animation: none; } }
 #sheet-remove { margin-top: 10px; }
