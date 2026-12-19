@@ -21,7 +21,7 @@
 <header id="topbar" hidden>
   <div class="pill" id="title">Packmap</div>
   <div class="spacer"></div>
-  <button class="pill btn" id="btn-people" aria-label="Everyone in the pack">☰</button>
+  <button class="pill btn" id="btn-people" aria-label="The pack and its stars">☰</button>
   <button class="pill btn" id="btn-share">Invite</button>
   <button class="pill btn" id="btn-settings" aria-label="Settings">⚙</button>
 </header>
@@ -52,6 +52,7 @@
       <button class="action" id="sheet-center">Center</button>
     </div>
     <button class="action" id="sheet-owner" hidden>Make pack owner</button>
+    <button class="action" id="sheet-scent" hidden></button>
     <button class="action danger" id="sheet-remove" hidden>Remove star</button>
   </section>
   <nav id="chips"></nav>
@@ -108,6 +109,9 @@
     <div class="sheet-head"><h2 class="grow">The pack</h2><button class="x" id="people-close" aria-label="Close">✕</button></div>
     <p class="dim small" id="people-count"></p>
     <div id="people-list"></div>
+    <h2 class="list-head">Stars</h2>
+    <p class="dim small" id="stars-count"></p>
+    <div id="stars-list"></div>
   </div>
 </div>
 

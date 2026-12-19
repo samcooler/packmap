@@ -7,7 +7,9 @@ const MARK_COOLDOWN_MS = 20 * 60_000;   // one pin per person per this long
 const UNDO_MS = 20_000;                 // how long the Undo button stays after dropping a star
 const NOTE_MAX = 50;                    // longest note on a pin
 const STAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l3.1 6.5 7.1.9-5.2 4.9 1.3 7-6.3-3.4-6.3 3.4 1.3-7L1.8 9.2l7.1-.9z"/></svg>';
-const MARK_KEEP_MS = 3 * 3_600_000;     // pins disappear after this long
+const MARK_KEEP_MS = 3 * 3_600_000;     // pins disappear this long after they were left or last scent-marked
+const SCENT_M = 60;                     // how close you must be to scent-mark a star
+const SCENT_COOLDOWN_MS = 5 * 60_000;   // one scent mark per person per star per this long
 // Outlines an owner can switch on for a pack. Points are [lat, lng] corners, joined in order.
 const OVERLAYS = {
   'magick-sf': {
@@ -133,6 +135,8 @@ async function firebaseStore(group, uid) {
     remove: (id) => Promise.all([db.remove(db.ref(d, `${path}/${id}`)), db.remove(db.ref(d, `groups/${group}/ot/${id}`)), db.remove(db.ref(d, `groups/${group}/pings/${id}`))]),
     addMark: (m) => db.push(db.ref(d, `groups/${group}/marks`), { ...m, t: db.serverTimestamp() }).then((r) => r.key),
     removeMark: (id) => db.remove(db.ref(d, `groups/${group}/marks/${id}`)),
+    // Each person's scent marks on a star are a counter in its own slot, so two people marking at once both count.
+    scentMark: (id) => db.update(db.ref(d, `groups/${group}/marks/${id}`), { [`s/${uid}`]: db.increment(1), ls: db.serverTimestamp() }),
     onMarks: (f) => db.onValue(db.ref(d, `groups/${group}/marks`), (s) => f(s.val() || {})),
     whoami: () => whoami,
     // Pack-wide settings; the rules only accept these from an owner. Owners are written one path each so none is overwritten.
@@ -175,6 +179,12 @@ function localStore(group, uid) {
     trackUrl: () => null,
     addMark: async (m) => { const all = load(`${key}.marks`, {}); const id = randId(10); all[id] = { ...m, t: Date.now() }; save(`${key}.marks`, all); marksCb(all); return id; },
     removeMark: async (id) => { const all = load(`${key}.marks`, {}); delete all[id]; save(`${key}.marks`, all); marksCb(all); },
+    scentMark: async (id) => {
+      const all = load(`${key}.marks`, {}), m = all[id];
+      if (!m) throw new Error('gone');
+      m.s = { ...m.s, [uid]: (Number(m.s?.[uid]) || 0) + 1 }; m.ls = Date.now();
+      save(`${key}.marks`, all); marksCb(all);
+    },
     onMarks: (f) => { marksCb = f; f(load(`${key}.marks`, {})); },
     whoami: () => Promise.resolve(`demo${uid}`),
     setMeta: async (m) => { const old = load(`${key}.meta`, {}); save(`${key}.meta`, { ...old, ...m, owners: { ...old.owners, ...m.owners } }); metaCb(load(`${key}.meta`, {})); },
@@ -462,6 +472,37 @@ function renderPeople(list = lastList) {
   const sorted = [...list].sort((a, b) => (far(a) - far(b)) || a.name.localeCompare(b.name));
   $('people-count').textContent = `${sorted.length} ${sorted.length === 1 ? 'person' : 'people'}${pos ? ', nearest first' : ''}`;
   syncChips($('people-list'), peopleEls, sorted);
+  renderStarList();
+}
+
+/** Starred spots, nearest first (newest first until your location is known). */
+const starEls = new Map();
+function renderStarList() {
+  const now = store.now();
+  const items = [...markLayers.keys()].map((id) => [id, marks[id]]).filter(([, m]) => okMark(m))
+    .map(([id, m]) => ({ id, m, d: pos ? dist(pos, m) : null, n: scents(m) }))
+    .sort((a, b) => (pos ? a.d - b.d : (Number(b.m.t) || 0) - (Number(a.m.t) || 0)));
+  $('stars-count').textContent = items.length ? `${items.length} star${items.length === 1 ? '' : 's'}${pos ? ', nearest first' : ''}` : 'No stars yet. Tap the star button to leave one where you are.';
+  const box = $('stars-list');
+  items.forEach((x, i) => {
+    let b = starEls.get(x.id);
+    if (!b) {
+      b = document.createElement('button');
+      b.className = 'chip star-row';
+      b.onclick = () => { $('people').hidden = true; select(`mark:${x.id}`); map.setView([x.m.la, x.m.lo], Math.max(map.getZoom(), 17)); };
+      starEls.set(x.id, b);
+    }
+    const note = String(x.m.x || '').slice(0, NOTE_MAX) || 'Starred spot';
+    const sub = [`🐾 ${x.n}`, x.d !== null && fmtDist(x.d), fmtAgo(now - (Number(x.m.t) || 0))].filter(Boolean).join(' · ');
+    const key = `${note}|${sub}`;
+    if (b.dataset.key !== key) {
+      b.dataset.key = key;
+      b.innerHTML = `<span class="star-ic">${STAR_SVG}</span><span><div class="nm">${esc(note)}</div><div class="sub">${esc(sub)}</div></span>`;
+    }
+    if (box.children[i] !== b) box.insertBefore(b, box.children[i] || null);
+  });
+  const ids = new Set(items.map((x) => x.id));
+  for (const [id, b] of starEls) if (!ids.has(id)) { b.remove(); starEls.delete(id); }
 }
 
 /** Update a row of person buttons in place: rebuilding them on every refresh would swallow taps on a phone. */
@@ -487,7 +528,7 @@ function syncChips(box, els, list) {
 }
 
 function renderSheet(list) {
-  $('sheet-remove').hidden = true;
+  $('sheet-remove').hidden = true; $('sheet-scent').hidden = true;
   if (String(selected).startsWith('mark:')) return renderMarkSheet(selected.slice(5));
   const x = list.find((y) => y.uid === selected);
   $('sheet').hidden = !x;
@@ -513,13 +554,18 @@ function select(uid) { selected = uid; render(); }
 // ---------- pins: a spot someone marked for the pack ----------
 const okMark = (m) => m && typeof m.la === 'number' && typeof m.lo === 'number' && Math.abs(m.la) <= 90 && Math.abs(m.lo) <= 180;
 const lastMarkKey = () => `packmap.lastMark.${gid}`;
+/** Scent marks on a star: the one who left it, plus every re-mark since. */
+const scents = (m) => 1 + Object.values(m.s || {}).reduce((n, v) => n + (Number(v) > 0 ? Math.min(Number(v), 1e4) : 0), 0);
+const markAge = (m, now) => now - Math.max(Number(m.t) || 0, Number(m.ls) || 0);   // a fresh scent keeps a star alive
+const scentKey = (id) => `packmap.scent.${gid}.${id}`;
 
 function renderMarks() {
   if (!map || !store) return;
   const now = store.now(), seen = new Set();
   for (const [id, m] of Object.entries(marks)) {
-    if (!okMark(m)) continue;
-    const age = now - (Number(m.t) || 0);
+    // A scent mark landing on a star just removed leaves a stub with no position: tidy it away.
+    const age = okMark(m) ? markAge(m, now) : m && !('la' in m) ? Infinity : -1;
+    if (age < 0) continue;
     if (age > MARK_KEEP_MS) {
       if (age > MARK_KEEP_MS + 60_000 && !removing.has(`mark:${id}`)) {
         removing.add(`mark:${id}`);
@@ -536,12 +582,13 @@ function renderMarks() {
       if (age < 15_000) celebrate([m.la, m.lo]);   // a star just landed: everyone watching gets the little show
     }
     const full = String(m.x || '').slice(0, NOTE_MAX), note = full.length > 26 ? `${full.slice(0, 25).trimEnd()}…` : full;
-    const sel = selected === `mark:${id}`, key = [note, sel].join('|');
+    const sel = selected === `mark:${id}`, n = scents(m), key = [note, sel, n].join('|');
     if (key !== ly.key) {
       ly.key = key;
+      const lbl = [note && esc(note), n > 1 && `🐾 ${n}`].filter(Boolean).join(' · ');
       ly.marker.setIcon(L.divIcon({
         className: 'pin-wrap', iconSize: [0, 0],
-        html: `<div class="mark${sel ? ' sel' : ''}"><span class="star">${STAR_SVG}</span>${note ? `<span class="lbl">${esc(note)}</span>` : ''}</div>`,
+        html: `<div class="mark${sel ? ' sel' : ''}"><span class="star">${STAR_SVG}</span>${lbl ? `<span class="lbl">${lbl}</span>` : ''}</div>`,
       }));
     }
   }
@@ -573,7 +620,20 @@ function renderMarkSheet(id) {
   $('sheet-dot').style.setProperty('--c', okColor(m.c)); $('sheet-dot').firstChild.textContent = okIcon(m.i);
   $('sheet-dot').classList.remove('gone', 'going');
   $('sheet-name').textContent = `⭐ ${String(m.x || '').slice(0, NOTE_MAX) || 'Starred spot'}`;
-  $('sheet-sub').textContent = `Left by ${who} · ${fmtAgo(store.now() - (Number(m.t) || 0))}${pos ? ` · ${fmtDist(dist(pos, m))}` : ''}`;
+  const n = scents(m);
+  $('sheet-sub').textContent = `Left by ${who} · ${fmtAgo(store.now() - (Number(m.t) || 0))} · 🐾 ${n} scent mark${n === 1 ? '' : 's'}${pos ? ` · ${fmtDist(dist(pos, m))}` : ''}`;
+  // Scent-marking it yourself: only up close, and not again straight away.
+  const near = pos && dist(pos, m) <= SCENT_M, wait = SCENT_COOLDOWN_MS - (Date.now() - load(scentKey(id), 0));
+  const btn = $('sheet-scent');
+  btn.hidden = false;
+  btn.disabled = !near || wait > 0;
+  btn.textContent = !near ? `Get within ${fmtDist(SCENT_M)} to scent-mark it`
+    : wait > 0 ? `Scent-marked · again in ${Math.ceil(wait / 60000)} min` : '🐾 Scent-mark it';
+  btn.onclick = () => {
+    save(scentKey(id), Date.now()); btn.disabled = true;
+    Promise.resolve(store.scentMark(id))
+      .then(() => toast('Scent marked'), () => { localStorage.removeItem(scentKey(id)); toast('Could not scent-mark it'); render(); });
+  };
   $('sheet-dir').hidden = false;
   $('sheet-dir').href = `https://www.google.com/maps/dir/?api=1&destination=${m.la},${m.lo}&travelmode=walking`;
   $('sheet-center').onclick = () => map.setView([m.la, m.lo], Math.max(map.getZoom(), 17));

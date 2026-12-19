@@ -209,3 +209,13 @@ body.raster .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness
 #people-list .chip { width: 100%; }
 #people-list .chip > span:last-child { min-width: 0; }
 #people-list .chip .nm, #people-list .chip .sub { overflow: hidden; text-overflow: ellipsis; }
+
+/* Stars, nearest first, and scent marking */
+.card h2.list-head { margin-top: 22px; }
+#stars-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+#stars-list .chip { width: 100%; }
+#stars-list .chip > span:last-child { min-width: 0; }
+#stars-list .chip .nm, #stars-list .chip .sub { overflow: hidden; text-overflow: ellipsis; }
+.star-ic { flex: none; width: 34px; height: 34px; display: grid; place-items: center; }
+.star-ic svg { width: 28px; height: 28px; fill: #ffd24a; filter: drop-shadow(0 0 4px rgba(255,200,60,.7)); }
+#sheet-scent:disabled { opacity: .55; }
