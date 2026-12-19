@@ -12,6 +12,9 @@ BELLY=["#d9cfc0","#f4ecdf","#fffaf0","#bfb3a4","#a39a99"]
 CHEST=["#f4ecdf","#ffffff","#e2d8c9","#cfc5b8","#b3a79a"]
 LEGP=["#f4ecdf","#e9dfd0","#d6cbbb","#c2b6a6","#a89c90"]
 FARP=["#262431","#35323f","#4a4654","#5f5a68"]
+def far_pal(x,y):   # the far-side legs: the same coat in shadow, a little cooler
+    y=jit(y,1.5)
+    return ["#35323f","#4a4654","#5f5a68"] if y<36 else ["#4a4654","#5f5a68","#77707c","#8a838c"] if y<44 else ["#77707c","#8d8690","#a39a9c","#b3a9a6"]
 TAILT=["#35323f","#55505e","#7d7682","#978e92","#b3a79a"]
 TIP=["#0f0d14","#1c1a24","#2c2a37"]
 
@@ -92,7 +95,7 @@ TOES=lambda x: f'<path d="M{x+1.6} 55.3 q.5 .7 .3 1.6 M{x+3} 55.3 q.5 .7 .3 1.6"
 def leg_front(far=False):
     c="far" if far else "near"
     if far:
-        f=lambda d,n: fur(d,n,lambda x,y:97,lambda x,y:(.6,1.3),lambda x,y:FARP,opacity=.7)
+        f=lambda d,n: fur(d,n,lambda x,y:97,lambda x,y:(.6,1.3),far_pal,opacity=.7)
         fills=("url(#wolf-far)",)*3; toes=""
     else:
         f=lambda d,n: fur(d,n,lambda x,y:98,lambda x,y:(.6,1.4),leg_pal,opacity=.7)
@@ -105,7 +108,7 @@ def leg_front(far=False):
 def leg_hind(far=False):
     c="far" if far else "near"
     if far:
-        f=lambda d,n,a=100: fur(d,n,lambda x,y:a,lambda x,y:(.6,1.4),lambda x,y:FARP,opacity=.7)
+        f=lambda d,n,a=100: fur(d,n,lambda x,y:a,lambda x,y:(.6,1.4),far_pal,opacity=.7)
         fills=("url(#wolf-far)",)*3; toes=""
     else:
         f=lambda d,n,a=100: fur(d,n,lambda x,y:a,lambda x,y:(.7,1.7),leg_pal,opacity=.7)
@@ -122,7 +125,7 @@ def tail(d, flow, tipfn):
 # Each joint: pivot, its angle when sitting, and its walk cycle as (percent, degrees, lift in px).
 # Legs are on the ground for the first 60% of the cycle (paw flat and level), then lift, fold and reach forward.
 T = 1.3          # seconds per walk cycle
-RISE = 0.9       # seconds to stand up; sitting down takes the same
+RISE = 1.0       # seconds to stand up; sitting down takes the same
 JOINTS = {
   'fa': ((38.8, 32),   0, [(0,-17,1),(28,0,0),(60,19,1.1),(80,4,0),(100,-17,1)]),          # shoulder
   'fb': ((40.2, 40.4), 0, [(0,0,0),(55,0,0),(66,24,0),(80,46,0),(92,12,0),(100,0,0)]),     # elbow
@@ -153,31 +156,44 @@ for (j, side), ph in PHASE.items():
             f'.moving {sel} {{ animation: wolf-{j} {T}s linear infinite; animation-delay: -{ph*T:.3f}s; }}',
             f'.rising {sel} {{ animation: {nm}-up {RISE}s ease-in-out both; }}',
             f'.settling {sel} {{ animation: {nm}-up {RISE}s ease-in-out both reverse; }}',
-            f'@keyframes {nm}-up {{ from {{ transform: {tf(sit)}; }} to {{ transform: {tf(a0, y0)}; }} }}']
+            f'@keyframes {nm}-up {{ 0%, 22% {{ transform: {tf(sit)}; }} 100% {{ transform: {tf(a0, y0)}; }} }}']
 for j, (_, _, keys) in JOINTS.items():
     css.append(f'@keyframes wolf-{j} {{ ' + ' '.join(f'{p}% {{ transform: {tf(a, y)}; }}' for p, a, y in keys) + ' }')
-def simple(cls, origin, sit, stand, extra=''):
+def simple(cls, origin, sit, stand, extra='', mid=None):
     """A part with one sitting angle and one standing angle, tweened when rising or settling."""
     return [f'.an-wolf .{cls} {{ transform-origin: {origin}; transform: rotate({sit}deg); }}',
             f'.rising .an-wolf .{cls} {{ animation: {cls}-up {RISE}s ease-in-out both; }}',
             f'.settling .an-wolf .{cls} {{ animation: {cls}-up {RISE}s ease-in-out both reverse; }}',
-            f'@keyframes {cls}-up {{ from {{ transform: rotate({sit}deg); }} to {{ transform: rotate({stand}deg); }} }}', extra]
-css += simple('wolf-pose', '38.8px 32px', POSE_SIT, 0, '.moving .an-wolf .wolf-pose { transform: none; }')
-css += simple('wolf-unpose', '38.8px 32px', -POSE_SIT, 0, '.moving .an-wolf .wolf-unpose { transform: none; }')
+            f'@keyframes {cls}-up {{ 0% {{ transform: rotate({sit}deg); }} ' + (f'{mid[0]}% {{ transform: rotate({mid[1]}deg); }} ' if mid else '') + f'100% {{ transform: rotate({stand}deg); }} }}', extra]
+css += simple('wolf-pose', '38.8px 32px', POSE_SIT, 0, '.moving .an-wolf .wolf-pose { transform: none; }', mid=(24, POSE_SIT+3))
+css += simple('wolf-unpose', '38.8px 32px', -POSE_SIT, 0, '.moving .an-wolf .wolf-unpose { transform: none; }', mid=(24, -POSE_SIT-3))
 css += simple('wolf-neck', '44px 26px', HEAD_SIT, -1.4, f"""
   .an-wolf .wolf-neck {{ animation: wolf-howl 9s ease-in-out infinite; }}
   .moving .an-wolf .wolf-neck {{ animation: wolf-nod {T/2}s ease-in-out infinite alternate; }}
   @keyframes wolf-howl {{ 0%, 58%, 100% {{ transform: rotate({HEAD_SIT}deg); }} 66%, 90% {{ transform: rotate({HEAD_SIT-38}deg); }} }}
-  @keyframes wolf-nod {{ from {{ transform: rotate(-1.4deg); }} to {{ transform: rotate(2.4deg); }} }}""")
-css += simple('wolf-tail', '16.6px 30.6px', TAIL_SIT, -6, f"""
-  .an-wolf .wolf-tail {{ animation: wolf-tip 3s ease-in-out infinite; }}
-  .moving .an-wolf .wolf-tail {{ animation: wolf-sway {T}s ease-in-out infinite; }}
-  @keyframes wolf-tip {{ 0%, 100% {{ transform: rotate({TAIL_SIT}deg); }} 50% {{ transform: rotate({TAIL_SIT-4}deg); }} }}
-  @keyframes wolf-sway {{ 0%, 100% {{ transform: rotate(-6deg); }} 50% {{ transform: rotate(7deg); }} }}""")
+  @keyframes wolf-nod {{ from {{ transform: rotate(-1.4deg); }} to {{ transform: rotate(2.4deg); }} }}""", mid=(28, HEAD_SIT+13))
+css += [f"""
+  .an-wolf .wolf-tail {{ transform-origin: 16.6px 30.6px; transform: rotate(50deg); opacity: 0; }}
+  .moving .an-wolf .wolf-tail {{ opacity: 1; animation: wolf-sway {T}s ease-in-out infinite; }}
+  .rising .an-wolf .wolf-tail {{ animation: wolf-tail-up {RISE}s ease-in-out both; }}
+  .settling .an-wolf .wolf-tail {{ animation: wolf-tail-up {RISE}s ease-in-out both reverse; }}
+  .an-wolf .wolf-wrap {{ transform-origin: 20px 53px; animation: wolf-tip 3s ease-in-out infinite; }}
+  .moving .an-wolf .wolf-wrap {{ opacity: 0; animation: none; }}
+  .rising .an-wolf .wolf-wrap {{ animation: wolf-wrap-up {RISE}s ease-in-out both; }}
+  .settling .an-wolf .wolf-wrap {{ animation: wolf-wrap-up {RISE}s ease-in-out both reverse; }}
+  @keyframes wolf-tail-up {{ 0%, 18% {{ transform: rotate(50deg); opacity: 0; }} 42% {{ opacity: 1; }} 100% {{ transform: rotate(-6deg); opacity: 1; }} }}
+  @keyframes wolf-wrap-up {{ 0%, 14% {{ transform: rotate(0deg); opacity: 1; }} 40%, 100% {{ transform: rotate(-24deg); opacity: 0; }} }}
+  @keyframes wolf-tip {{ 0%, 100% {{ transform: rotate(0deg); }} 50% {{ transform: rotate(-2.5deg); }} }}
+  @keyframes wolf-sway {{ 0%, 100% {{ transform: rotate(-6deg); }} 50% {{ transform: rotate(7deg); }} }}"""]
 css.append(f"""
   .an-wolf .wolf-rock {{ transform-origin: 30px 40px; animation: wolf-breathe 3s ease-in-out infinite; }}
   .moving .an-wolf .wolf-rock {{ transform-origin: 30px 34px; animation: wolf-rock {T}s ease-in-out infinite; }}
-  .rising .an-wolf .wolf-rock, .settling .an-wolf .wolf-rock {{ animation: none; }}
+  .rising .an-wolf .wolf-rock {{ transform-origin: 30px 34px; animation: wolf-rock-up {RISE}s ease-in-out both; }}
+  .settling .an-wolf .wolf-rock {{ transform-origin: 30px 34px; animation: wolf-rock-up {RISE}s ease-in-out both reverse; }}
+  .rising .an-wolf .wolf-bob {{ animation: wolf-lean {RISE}s ease-in-out both; }}
+  .settling .an-wolf .wolf-bob {{ animation: wolf-lean {RISE}s ease-in-out both reverse; }}
+  @keyframes wolf-rock-up {{ from {{ transform: rotate(0deg); }} to {{ transform: rotate(-.7deg); }} }}
+  @keyframes wolf-lean {{ 0%, 100% {{ transform: translate(0, 0); }} 34% {{ transform: translate(1.7px, .7px); }} }}
   .moving .an-wolf .wolf-bob {{ animation: wolf-bob {T/2}s ease-in-out infinite alternate; }}
   .an-wolf .wolf-blink {{ transform-origin: 52.4px 21.2px; animation: wolf-blink 4.5s linear infinite; }}
   @keyframes wolf-breathe {{ 0%, 100% {{ transform: scale(1, 1); }} 50% {{ transform: scale(1.014, 1.014); }} }}
@@ -191,7 +207,7 @@ svg=f'''<svg xmlns="http://www.w3.org/2000/svg" class="an an-wolf" viewBox="0 0 
   <linearGradient id="wolf-coat" gradientUnits="userSpaceOnUse" x1="0" y1="24" x2="0" y2="45"><stop offset="0" stop-color="#2c2a37"/><stop offset=".35" stop-color="#676270"/><stop offset=".7" stop-color="#a39a99"/><stop offset="1" stop-color="#e2d8c9"/></linearGradient>
   <linearGradient id="wolf-face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a4656"/><stop offset=".5" stop-color="#9d9498"/><stop offset="1" stop-color="#e9dfd0"/></linearGradient>
   <linearGradient id="wolf-leg" gradientUnits="userSpaceOnUse" x1="0" y1="38" x2="0" y2="57"><stop offset="0" stop-color="#a39a99"/><stop offset=".45" stop-color="#d8cdbe"/><stop offset="1" stop-color="#f4ecdf"/></linearGradient>
-  <linearGradient id="wolf-far" gradientUnits="userSpaceOnUse" x1="0" y1="28" x2="0" y2="57"><stop offset="0" stop-color="#2c2a37"/><stop offset="1" stop-color="#5f5a68"/></linearGradient>
+  <linearGradient id="wolf-far" gradientUnits="userSpaceOnUse" x1="0" y1="28" x2="0" y2="57"><stop offset="0" stop-color="#33303d"/><stop offset=".55" stop-color="#5f5a68"/><stop offset="1" stop-color="#9a9197"/></linearGradient>
   <linearGradient id="wolf-tailg" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f4b59"/><stop offset=".6" stop-color="#8d8690"/><stop offset="1" stop-color="#1c1a24"/></linearGradient>
   <filter id="wolf-soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.1"/></filter>
   <clipPath id="wolf-wclip"><path d="{WBODY}"/></clipPath>
@@ -222,6 +238,9 @@ svg=f'''<svg xmlns="http://www.w3.org/2000/svg" class="an an-wolf" viewBox="0 0 
   {fur("M40 23.4 L45.4 18.6 L48.8 29.6 C47 33.4 46 36 44.6 39.6 L41 36 C42 32 41.4 27.4 40 23.4Z", 240, lambda x,y: 108, lambda x,y:(1.8,3.4), lambda x,y: CHEST if jit(y)>26.5 else FLANK, opacity=.7, curl=.9)}
   <g class="wolf-neck">{HEAD}</g>
 </g></g></g>
+<g class="wolf-wrap">
+  {tail("M18.6 49.6 C17.4 53.6 20 57.3 26 57.4 L36.8 57.3 C39 56.8 38.8 54.6 36.6 54.2 C32 53.5 27.4 53.6 24 52.2 C22.2 51.2 21.2 49.6 20.8 47.8Z", lambda x,y: 8 if x>23 else 60, lambda x,y: x+R.gauss(0,1.2)>33)}
+</g>
 </svg>
 '''
 (HERE / 'wolf.svg').write_text(svg, encoding='utf-8')

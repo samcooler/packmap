@@ -29,10 +29,19 @@
     </div>`);
   }
   // The transition cell plays the files in the order the app would: sitting, standing up, walking, sitting down.
-  const steps = [['sit', 3000], ['rise', 900], ['walk', 3900], ['settle', 900]];
+  // Each file is fetched once; every play gets a fresh address (so a play-once move restarts) and is decoded
+  // before it is shown (so there is never an empty frame between two animations).
+  const steps = [['sit', 3000], ['rise', 1000], ['walk', 3900], ['settle', 1000]];
   for (const el of document.querySelectorAll('img.seq')) {
-    let i = 0;
-    const next = () => { const [k, ms] = steps[i++ % steps.length]; el.src = `../animals/${el.dataset.n}-${k}.webp?${Date.now()}`; setTimeout(next, ms); };
+    const blobs = {};
+    for (const [k] of steps) blobs[k] = await (await fetch(`../animals/${el.dataset.n}-${k}.webp`, { cache: 'no-cache' })).blob();
+    let i = 0, old = null;
+    const next = async () => {
+      const [k, ms] = steps[i++ % steps.length], url = URL.createObjectURL(blobs[k]);
+      const pre = new Image(); pre.src = url; await pre.decode().catch(() => {});
+      el.src = url; if (old) URL.revokeObjectURL(old); old = url;
+      setTimeout(next, ms);
+    };
     next();
   }
 </script>

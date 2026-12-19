@@ -49,14 +49,18 @@ for (const c of document.querySelectorAll('div')) for (const a of c.getAnimation
             alpha = subprocess.run(['magick', str(f), '-crop', f'{PX}x{PX // 6}+0+{PX - PX // 6}', '-alpha', 'extract', '-format', '%[fx:mean]', 'info:'],
                                    check=True, capture_output=True, text=True).stdout
             if float(alpha) < .002: sys.exit(f'{name}: frame {f.name} lost its bottom strip; run again')
-        def anim(files, ms, dest, loop=0):
-            subprocess.run(['img2webp', '-loop', str(loop), '-lossy', '-q', '72', '-m', '6', '-min_size', '-d', str(round(ms)), *map(str, files), '-o', str(dest)],
+        def anim(files, ms, dest, loop=0, hold=0):
+            # hold: keep the last frame up this long (ms), so a play-once move never snaps back to its first frame
+            # while the page is still switching to the next animation.
+            args = ['-d', str(round(ms)), *map(str, files)]
+            if hold: args = ['-d', str(round(ms)), *map(str, files[:-1]), '-d', str(hold), str(files[-1])]
+            subprocess.run(['img2webp', '-loop', str(loop), '-lossy', '-q', '72', '-m', '6', '-min_size', *args, '-o', str(dest)],
                            check=True, capture_output=True)
         anim(pngs[:nw], walk_s * 1000 / nw, out / f'{name}-walk.webp')
         anim(pngs[nw:nw + ns], sit_s * 1000 / ns, out / f'{name}-sit.webp')
         rise = pngs[nw + ns:]
-        anim(rise, rise_s * 1000 / nr, out / f'{name}-rise.webp', loop=1)
-        anim(rise[::-1], rise_s * 1000 / nr, out / f'{name}-settle.webp', loop=1)
+        anim(rise, rise_s * 1000 / nr, out / f'{name}-rise.webp', loop=1, hold=5000)
+        anim(rise[::-1], rise_s * 1000 / nr, out / f'{name}-settle.webp', loop=1, hold=5000)
         subprocess.run(['cwebp', '-quiet', '-q', '80', str(pngs[nw]), '-o', str(out / f'{name}-still.webp')], check=True)
     for k in ('walk', 'sit', 'rise', 'settle', 'still'):
         f = out / f'{name}-{k}.webp'; print(f'{f.relative_to(root)}  {f.stat().st_size // 1024} KB')
