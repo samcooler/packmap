@@ -8,22 +8,23 @@
   .row { display: flex; flex-wrap: wrap; gap: 26px; align-items: flex-end; margin: 8px 0 34px; }
   .cell { display: flex; flex-direction: column; align-items: center; gap: 8px; --c: #b98cff; color: #b3a6cf; }
   .big { width: 220px; height: 220px; border-radius: 50%; background: #170f2c; border: 6px solid var(--c); box-shadow: 0 0 18px 3px var(--c); display: grid; place-items: center; }
-  .big svg { width: 200px; height: 200px; overflow: visible; }
+  .big img { width: 208px; height: 208px; border-radius: 50%; }
   h2 { margin: 0; text-transform: capitalize; }
 </style>
 <body>
 <script type="module">
   // Preview of the animal characters: add names to ?a=wolf,dog (default: wolf)
   const names = (new URLSearchParams(location.search).get('a') || 'wolf').split(',');
+  // Shows the rendered animation files the app plays (animals/NAME-walk.webp and friends).
   for (const n of names) {
-    const svg = await (await fetch(`animals/${n}.svg`, { cache: 'no-cache' })).text();
+    const img = (k) => `<img class="an" src="../animals/${n}-${k}.webp?${Date.now()}" alt="">`;
     const cell = (cls, label, inner) => `<div class="cell ${cls}">${inner}<span>${label}</span></div>`;
     document.body.insertAdjacentHTML('beforeend', `<h2>${n}</h2><div class="row">
-      ${cell('moving', 'walking', `<div class="big">${svg}</div>`)}
-      ${cell('still', 'sitting', `<div class="big">${svg}</div>`)}
-      ${cell('moving', 'walking, map size', `<span class="av"><span>${svg}</span></span>`)}
-      ${cell('still', 'sitting, map size', `<span class="av"><span>${svg}</span></span>`)}
-      ${cell('still away', 'offline', `<span class="av"><span>${svg}</span></span>`)}
+      ${cell('', 'walking', `<div class="big">${img('walk')}</div>`)}
+      ${cell('', 'sitting', `<div class="big">${img('sit')}</div>`)}
+      ${cell('', 'walking, map size', `<span class="av"><span>${img('walk')}</span></span>`)}
+      ${cell('', 'sitting, map size', `<span class="av"><span>${img('sit')}</span></span>`)}
+      ${cell('away', 'offline', `<span class="av"><span>${img('still')}</span></span>`)}
     </div>`);
   }
 </script>

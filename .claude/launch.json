@@ -19,9 +19,9 @@
       "runtimeArgs": [
         "-m",
         "http.server",
-        "8766"
+        "8770"
       ],
-      "port": 8766
+      "port": 8770
     }
   ]
 }
