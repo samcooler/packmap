@@ -31,6 +31,7 @@
   <button class="fab ping-btn" id="btn-ping" aria-label="Ping everyone">
     <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>
   </button>
+  <button class="fab" id="btn-mark" aria-label="Drop a pin">📍</button>
   <button class="fab" id="btn-fit" aria-label="Show everyone">◎</button>
   <button class="fab" id="btn-me" aria-label="Center on me">➤</button>
 </div>
@@ -50,6 +51,7 @@
       <button class="action" id="sheet-center">Center</button>
     </div>
     <button class="action" id="sheet-owner" hidden>Make pack owner</button>
+    <button class="action danger" id="sheet-remove" hidden>Remove pin</button>
   </section>
   <nav id="chips"></nav>
 </div>
@@ -105,6 +107,9 @@
     </label>
     <label>Ping sound for the whole pack
       <select id="set-sound"></select>
+    </label>
+    <label>Outline drawn on the pack's map
+      <select id="set-overlay"></select>
     </label>
     <p class="dim small" id="owner-note"></p>
     <label class="check"><input type="checkbox" id="set-wake"> Keep screen on while open</label>

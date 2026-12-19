@@ -18,8 +18,8 @@ button { cursor: pointer; }
 
 #map { position: fixed; inset: 0; background: var(--bg); }
 .leaflet-container { background: var(--bg); font: inherit; }
-/* Night mode: flip the standard light map to dark, keeping colours roughly right. */
-.leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6); }
+/* Fallback map only: flip the standard light tiles to dark, keeping colours roughly right. */
+body.raster .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6); }
 .leaflet-control-attribution { background: rgba(0,0,0,.45) !important; color: #778 !important; font-size: 10px; }
 .leaflet-control-attribution a { color: #99a !important; }
 
@@ -152,3 +152,17 @@ button { cursor: pointer; }
 #owner-note { margin: 6px 0 0; }
 #sheet-owner { margin-top: 10px; }
 .card select:disabled { opacity: .55; }
+
+/* Dropped pins */
+#btn-mark { font-size: 22px; padding: 0; }
+#btn-mark.on { background: #fff; }
+#map.placing { cursor: crosshair; }
+.mark { position: absolute; left: 0; top: 0; pointer-events: auto; }
+.mark .drop { position: absolute; left: -17px; top: -41px; width: 34px; height: 34px; background: #10131a;
+  border: 3px solid var(--c, #fff); border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+  display: grid; place-items: center; box-shadow: 0 0 8px var(--c, #fff); }
+.mark .drop > span { transform: rotate(45deg); font-size: 16px; line-height: 1; }
+.mark .lbl { position: absolute; top: 4px; left: 0; transform: translateX(-50%); white-space: nowrap; font-size: 12px;
+  font-weight: 600; color: #fff; background: rgba(0,0,0,.72); border-radius: 8px; padding: 2px 7px; }
+.mark.sel .drop { border-width: 4px; background: #2a2f3d; }
+#sheet-remove { margin-top: 10px; }

@@ -3,10 +3,10 @@
 const SHELL = 'packmap-shell-v1';
 const LIBS = 'packmap-libs-v1';
 const TILES = 'packmap-tiles-v1';
-const TILE_LIMIT = 800;
+const TILE_LIMIT = 1500;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['./', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest', 'sounds/howl.m4a'])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['./', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest', 'map-style.json', 'sounds/howl.m4a'])).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
@@ -41,7 +41,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin === self.location.origin) e.respondWith(networkFirst(req));
-  else if (url.hostname === 'tile.openstreetmap.org') e.respondWith(cacheFirst(TILES, req, TILE_LIMIT));
+  else if (url.hostname === 'tile.openstreetmap.org' || url.hostname === 'tiles.openfreemap.org') e.respondWith(cacheFirst(TILES, req, TILE_LIMIT));
   else if (url.hostname === 'unpkg.com' || (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/'))) e.respondWith(cacheFirst(LIBS, req));
   // Everything else (the live Firebase connection) goes straight to the network.
 });

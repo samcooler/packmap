@@ -70,7 +70,10 @@ The button configures OwnTracks to post its location straight into that person's
 
 ## How it works
 
-- `app.js`: everything. Map (Leaflet + OpenStreetMap tiles, darkened in CSS), location, live sync, UI.
+- `app.js`: everything. Map, location, live sync, UI.
+- `map-style.json`: the night map style, drawn from free OpenFreeMap vector tiles (OpenStreetMap data) with
+  MapLibre inside Leaflet. Streets, paths, parks, water and names only. Falls back to standard
+  OpenStreetMap tiles if the vector map cannot start.
 - `config.js`: Firebase settings. `null` means demo mode.
 - `database.rules.json`: anyone who knows a pack's code can read and write that pack; nobody can list packs.
 - `sw.js` + `manifest.webmanifest`: home-screen install and fast reopening on bad signal.
@@ -80,6 +83,14 @@ The button configures OwnTracks to post its location straight into that person's
 The pack code in the link (`#g=...`) is the only key. Anyone with the link can see the pack.
 Codes are random by default. When starting a pack you can choose your own (6 to 40 letters, numbers
 or dashes), which gives a link like `packmap.samcooler.com/#howl-2026` but can be guessed.
+
+## Pins and outlines
+
+- **Pins:** tap the pin button, then the map, to mark a spot for the pack with an optional label. Tapping a
+  pin shows who dropped it and offers directions. One pin per person every 20 minutes (enforced in the
+  app, not the database); pins disappear after 3 hours, and the dropper or a pack owner can remove one sooner.
+- **Outlines:** a pack owner can switch on a boundary drawn on everyone's map. Outlines are defined in
+  `OVERLAYS` at the top of `app.js` as lists of `[lat, lng]` corners.
 
 ## Pack owners
 

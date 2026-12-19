@@ -3,6 +3,27 @@ import { firebaseConfig } from './config.js';
 const COLORS = ['#ff5d5d', '#ffa53d', '#ffe14d', '#6be675', '#3dd6d0', '#5aa2ff', '#b18cff', '#ff7ad1'];
 const ICONS = ['🐺', '🦊', '🐻', '🐼', '🐯', '🦁', '🐸', '🐙', '🦉', '🦇', '🦄', '🐝', '🦋', '🐢', '🐬', '🦖', '🐧', '🦩', '👽', '🤖', '👻', '💀', '🎃', '🍄', '🌵', '🌈', '🔥', '⚡', '⭐', '🌙', '💎', '🍕', '🎈', '🎧', '🚀'];
 const SOUNDS = [['chime', 'Chime'], ['howl', 'Wolf howl']];   // ping sounds a pack can use
+const MARK_COOLDOWN_MS = 20 * 60_000;   // one pin per person per this long
+const MARK_KEEP_MS = 3 * 3_600_000;     // pins disappear after this long
+// Outlines an owner can switch on for a pack. Points are [lat, lng] corners, joined in order.
+const OVERLAYS = {
+  'magick-sf': {
+    name: 'Magick Festival area (SF)',
+    points: [
+      [37.77282, -122.47885],   // Fulton & 20th Ave
+      [37.77476, -122.45467],   // Fulton & Stanyan
+      [37.77687, -122.43815],   // Fulton & Divisadero
+      [37.77750, -122.43324],   // Fulton & Steiner (Alamo Square corner, estimated)
+      [37.77564, -122.43286],   // Hayes & Steiner
+      [37.77501, -122.43777],   // Hayes & Divisadero
+      [37.77023, -122.43683],   // where Divisadero becomes Castro
+      [37.76770, -122.43572],   // Castro & 14th (estimated)
+      [37.75611, -122.43457],   // Castro & 21st, level with Moraga
+      [37.75611, -122.47658],   // Moraga & 19th Ave
+      [37.76545, -122.47733],   // Lincoln & 19th Ave
+    ],
+  },
+};
 const TTLS = [[0, 'Disappear right away'], [15, '15 minutes'], [60, '1 hour'], [240, '4 hours'], [720, '12 hours']];
 const STALE_MS = 45_000;        // no update for this long = treated as having left
 const BG_FRESH_MS = 180_000;   // a screen-off fix newer than this still counts as "here"
@@ -12,6 +33,7 @@ const FULL_SEND_MS = 60_000;    // the whole record (name, icon, trace) goes at 
 const TRAIL_STEP_M = 10;        // add a trace point after moving this far
 const TRAIL_MAX = 250;
 const FIREBASE_V = '10.14.1';
+const MAPLIBRE = 'https://unpkg.com/maplibre-gl@4.7.1/dist';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -91,6 +113,9 @@ async function firebaseStore(group, uid) {
     patch: (p) => db.update(meRef, p),
     move: (p) => db.update(meRef, { ...p, t: db.serverTimestamp() }),   // position only: a tiny message
     remove: (id) => Promise.all([db.remove(db.ref(d, `${path}/${id}`)), db.remove(db.ref(d, `groups/${group}/ot/${id}`)), db.remove(db.ref(d, `groups/${group}/pings/${id}`))]),
+    addMark: (m) => db.push(db.ref(d, `groups/${group}/marks`), { ...m, t: db.serverTimestamp() }),
+    removeMark: (id) => db.remove(db.ref(d, `groups/${group}/marks/${id}`)),
+    onMarks: (f) => db.onValue(db.ref(d, `groups/${group}/marks`), (s) => f(s.val() || {})),
     whoami: () => whoami,
     // Pack-wide settings; the rules only accept these from an owner. Owners are written one path each so none is overwritten.
     setMeta: async (m) => {
@@ -114,7 +139,7 @@ function localStore(group, uid) {
   const read = () => load(key, {});
   let cb = () => {}, bots = {};
   const trackCbs = {};
-  let metaCb = () => {};
+  let metaCb = () => {}, marksCb = () => {};
   const pingCh = 'BroadcastChannel' in window ? new BroadcastChannel(`${key}.pings`) : null;
   const emit = () => cb({ ...read(), ...bots });
   if (ch) ch.onmessage = emit;
@@ -130,6 +155,9 @@ function localStore(group, uid) {
     remove: (id) => { const all = read(); delete all[id]; put(all); },
     watchTrack: (id, f) => { trackCbs[id] = f; },
     trackUrl: () => null,
+    addMark: async (m) => { const all = load(`${key}.marks`, {}); all[randId(10)] = { ...m, t: Date.now() }; save(`${key}.marks`, all); marksCb(all); },
+    removeMark: async (id) => { const all = load(`${key}.marks`, {}); delete all[id]; save(`${key}.marks`, all); marksCb(all); },
+    onMarks: (f) => { marksCb = f; f(load(`${key}.marks`, {})); },
     whoami: () => Promise.resolve(`demo${uid}`),
     setMeta: async (m) => { const old = load(`${key}.meta`, {}); save(`${key}.meta`, { ...old, ...m, owners: { ...old.owners, ...m.owners } }); metaCb(load(`${key}.meta`, {})); },
     onMeta: (f) => { metaCb = f; f(load(`${key}.meta`, {})); },
@@ -173,16 +201,52 @@ const tracks = new Map();   // uid -> screen-off fixes [{ la, lo, ac, t }], olde
 const watched = new Set();
 const layers = new Map();
 let packMeta = {}, myAuth = null;   // pack-wide settings, and this device's sign-in id (null until signed in)
+let marks = {}, placing = false, overlayLayer = null;
+const markLayers = new Map();   // mark id -> { marker, key }
 let lastList = [];           // what render() last drew, for looking up who pinged   // uid -> { marker, line, circle, key }
+
+const loadScript = (src) => new Promise((res, rej) => {
+  const el = document.createElement('script');
+  el.src = src; el.crossOrigin = 'anonymous'; el.onload = res; el.onerror = rej;
+  document.head.append(el);
+});
+
+/**
+ * Background map. First choice: OpenFreeMap vector tiles drawn with our own night style (map-style.json):
+ * streets, paths, parks, water and names only, no transit lines or road clutter. If that cannot start
+ * (old phone, no WebGL, library blocked), fall back to standard OpenStreetMap tiles darkened in CSS.
+ */
+async function addBasemap() {
+  let rasterOn = false;
+  const raster = () => {
+    if (rasterOn) return; rasterOn = true;
+    document.body.classList.add('raster');
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    }).addTo(map);
+  };
+  try {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet'; css.href = `${MAPLIBRE}/maplibre-gl.css`; css.crossOrigin = 'anonymous';
+    document.head.append(css);
+    await loadScript(`${MAPLIBRE}/maplibre-gl.js`);
+    await loadScript('https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js');
+    const gl = L.maplibreGL({
+      style: 'map-style.json',
+      attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    }).addTo(map);
+    let ok = false;
+    gl.getMaplibreMap().once('load', () => { ok = true; });
+    setTimeout(() => { if (!ok) { map.removeLayer(gl); raster(); } }, 12_000);   // never leave people with a blank map
+  } catch { raster(); }
+}
 
 function initMap() {
   map = L.map('map', { zoomControl: false, attributionControl: true }).setView([20, 0], 2);
-  // OpenStreetMap's own tiles (free, no key); style.css darkens them for night use.
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-  }).addTo(map);
+  addBasemap();
   map.attributionControl.setPrefix(false);
-  map.on('click', () => select(null));
+  window.packmapMap = map;   // handy for poking at the map from the browser console
+  map.on('click', (e) => { if (placing) dropMark(e.latlng); else select(null); });
   new ResizeObserver(() => map.invalidateSize()).observe($('map'));   // phone rotation, address bar hiding
 }
 
@@ -200,11 +264,11 @@ function maybeClaim() {
 
 function refreshOwnerUi() {
   const mine = isOwner(), free = !owners().length;
-  $('set-sound').disabled = !myAuth || !(mine || free);
+  $('set-sound').disabled = $('set-overlay').disabled = !myAuth || !(mine || free);
   $('owner-note').textContent = !myAuth ? 'Connecting…'
-    : mine ? 'You are an owner of this pack. Only owners can change this. To add another owner, tap them on the map.'
-      : free ? 'This pack has no owner yet. Changing this makes you its owner.'
-        : 'Only the pack\'s owner can change this.';
+    : mine ? 'You are an owner of this pack. Only owners can change these two. To add another owner, tap them on the map.'
+      : free ? 'This pack has no owner yet. Changing these makes you its owner.'
+        : 'Only the pack\'s owner can change these two.';
 }
 
 /** What everyone should see for a member right now: live, away (with age), or hidden. */
@@ -298,6 +362,7 @@ function render() {
     if (selected === uid) selected = null;
   }
   lastList = list;
+  renderMarks();
   renderChips(list);
   renderSheet(list);
   const others = list.filter((x) => !x.self && x.st.fresh).length;
@@ -336,6 +401,8 @@ function renderChips(list) {
 }
 
 function renderSheet(list) {
+  $('sheet-remove').hidden = true;
+  if (String(selected).startsWith('mark:')) return renderMarkSheet(selected.slice(5));
   const x = list.find((y) => y.uid === selected);
   $('sheet').hidden = !x;
   if (!x) return;
@@ -356,6 +423,83 @@ function renderSheet(list) {
 }
 
 function select(uid) { selected = uid; render(); }
+
+// ---------- pins: a spot someone marked for the pack ----------
+const okMark = (m) => m && typeof m.la === 'number' && typeof m.lo === 'number' && Math.abs(m.la) <= 90 && Math.abs(m.lo) <= 180;
+const lastMarkKey = () => `packmap.lastMark.${gid}`;
+
+function renderMarks() {
+  if (!map || !store) return;
+  const now = store.now(), seen = new Set();
+  for (const [id, m] of Object.entries(marks)) {
+    if (!okMark(m)) continue;
+    const age = now - (Number(m.t) || 0);
+    if (age > MARK_KEEP_MS) { if (age > MARK_KEEP_MS + 60_000) Promise.resolve(store.removeMark(id)).catch(() => {}); continue; }
+    seen.add(id);
+    let ly = markLayers.get(id);
+    if (!ly) {
+      ly = { marker: L.marker([m.la, m.lo], { icon: L.divIcon({ className: 'pin-wrap', iconSize: [0, 0] }), keyboard: false, zIndexOffset: 200 }).addTo(map), key: '' };
+      ly.marker.on('click', (e) => { L.DomEvent.stopPropagation(e); select(`mark:${id}`); });
+      markLayers.set(id, ly);
+    }
+    const note = String(m.x || '').slice(0, 40), sel = selected === `mark:${id}`, key = [note, m.c, m.i, sel].join('|');
+    if (key !== ly.key) {
+      ly.key = key;
+      ly.marker.setIcon(L.divIcon({
+        className: 'pin-wrap', iconSize: [0, 0],
+        html: `<div class="mark${sel ? ' sel' : ''}" style="--c:${okColor(m.c)}"><span class="drop"><span>${okIcon(m.i)}</span></span>${note ? `<span class="lbl">${esc(note)}</span>` : ''}</div>`,
+      }));
+    }
+  }
+  for (const [id, ly] of markLayers) if (!seen.has(id)) { ly.marker.remove(); markLayers.delete(id); if (selected === `mark:${id}`) selected = null; }
+}
+
+function renderMarkSheet(id) {
+  const m = marks[id];
+  $('sheet').hidden = !okMark(m) || !markLayers.has(id);
+  if ($('sheet').hidden) return;
+  const who = m.u === me.id ? 'you' : String(m.n || '?').slice(0, 20);
+  $('sheet-dot').style.setProperty('--c', okColor(m.c)); $('sheet-dot').firstChild.textContent = okIcon(m.i);
+  $('sheet-dot').classList.remove('gone');
+  $('sheet-name').textContent = `📍 ${String(m.x || '').slice(0, 40) || 'Pin'}`;
+  $('sheet-sub').textContent = `Dropped by ${who} · ${fmtAgo(store.now() - (Number(m.t) || 0))}${pos ? ` · ${fmtDist(dist(pos, m))}` : ''}`;
+  $('sheet-dir').hidden = false;
+  $('sheet-dir').href = `https://www.google.com/maps/dir/?api=1&destination=${m.la},${m.lo}&travelmode=walking`;
+  $('sheet-center').onclick = () => map.setView([m.la, m.lo], Math.max(map.getZoom(), 17));
+  $('sheet-owner').hidden = true;
+  $('sheet-remove').hidden = !(m.u === me.id || isOwner());
+  $('sheet-remove').onclick = () => { Promise.resolve(store.removeMark(id)).catch(() => toast('Could not remove the pin')); select(null); };
+}
+
+function setPlacing(on) {
+  placing = on;
+  banner('mark', on ? 'Tap the map where you want your pin. Tap the pin button again to cancel.' : null);
+  $('btn-mark').classList.toggle('on', on); $('map').classList.toggle('placing', on);
+}
+
+function startMark() {
+  if (placing) return setPlacing(false);
+  const wait = MARK_COOLDOWN_MS - (Date.now() - load(lastMarkKey(), 0));
+  if (wait > 0) return toast(`You can drop your next pin in ${Math.ceil(wait / 60000)} min`);
+  setPlacing(true);
+}
+
+function dropMark(latlng) {
+  setPlacing(false);
+  const note = prompt('Label for this pin (optional):', '');
+  if (note === null) return;                                   // cancelled
+  save(lastMarkKey(), Date.now());
+  Promise.resolve(store.addMark({ u: me.id, n: me.name, i: me.icon, c: okColor(me.color), la: r5(latlng.lat), lo: r5(latlng.lng), x: note.trim().slice(0, 40) }))
+    .then(() => toast('Pin dropped'), () => { localStorage.removeItem(lastMarkKey()); toast('Could not drop the pin'); });
+}
+
+// ---------- pack outline ----------
+function drawOverlay() {
+  overlayLayer?.remove(); overlayLayer = null;
+  const o = OVERLAYS[packMeta.overlay];
+  $('set-overlay').value = o ? packMeta.overlay : '';
+  if (o && map) overlayLayer = L.polygon(o.points, { color: '#fff', weight: 3, opacity: .85, fill: false, interactive: false }).addTo(map);
+}
 
 function fitAll() {
   const pts = [...layers.values()].map((l) => l.marker.getLatLng());
@@ -577,6 +721,7 @@ function wireUi() {
   $('btn-share').onclick = invite;
   $('btn-fit').onclick = fitAll;
   $('btn-ping').onclick = sendPing;
+  $('btn-mark').onclick = startMark;
   $('btn-me').onclick = () => { if (pos) map.setView([pos.la, pos.lo], Math.max(map.getZoom(), 17)); };
   $('sheet-close').onclick = () => select(null);
 
@@ -590,11 +735,18 @@ function wireUi() {
   $('settings').onclick = (e) => { if (e.target === $('settings')) $('settings').hidden = true; };
   $('set-sound').replaceChildren(...SOUNDS.map(([v, t]) => new Option(t, v)));
   $('in-sound').replaceChildren(...SOUNDS.map(([v, t]) => new Option(t, v)));
-  $('set-sound').onchange = (e) => {
-    const was = packSound, claim = !owners().length && myAuth;      // an ownerless pack goes to whoever sets it up
-    setPackSound(e.target.value);
-    store.setMeta({ sound: packSound, ...(claim ? { owners: { [myAuth]: true } } : {}) })
-      .catch(() => { setPackSound(was); toast('Only the pack owner can change this'); });
+  // Pack-wide settings. The first person to set one on an ownerless pack becomes its owner.
+  const setPack = (patch, undo) => {
+    const claim = !owners().length && myAuth;
+    store.setMeta({ ...patch, ...(claim ? { owners: { [myAuth]: true } } : {}) })
+      .catch(() => { undo(); toast('Only the pack owner can change this'); });
+  };
+  $('set-sound').onchange = (e) => { const was = packSound; setPackSound(e.target.value); setPack({ sound: packSound }, () => setPackSound(was)); };
+  $('set-overlay').replaceChildren(new Option('None', ''), ...Object.entries(OVERLAYS).map(([k, o]) => new Option(o.name, k)));
+  $('set-overlay').onchange = (e) => {
+    const was = packMeta.overlay || '';
+    packMeta = { ...packMeta, overlay: e.target.value }; drawOverlay();
+    setPack({ overlay: e.target.value }, () => { packMeta = { ...packMeta, overlay: was }; drawOverlay(); });
   };
   $('set-ttl').replaceChildren(...TTLS.map(([v, t]) => new Option(t, v)));
   $('set-name').onchange = (e) => { me.name = e.target.value.trim().slice(0, 20) || me.name; changed(); };
@@ -727,7 +879,8 @@ async function main() {
   });
 
   if (newPackSound) save(createdKey(), { sound: newPackSound });        // remember that this device started the pack
-  store.onMeta((m) => { packMeta = m || {}; setPackSound(packMeta.sound); maybeClaim(); refreshOwnerUi(); render(); });
+  store.onMeta((m) => { packMeta = m || {}; setPackSound(packMeta.sound); drawOverlay(); maybeClaim(); refreshOwnerUi(); render(); });
+  store.onMarks((all) => { marks = all || {}; render(); });
   store.whoami().then((a) => { myAuth = a; maybeClaim(); refreshOwnerUi(); publish(true); render(); });
   store.onPings(onPings);
   startLocation();

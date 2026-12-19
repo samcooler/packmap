@@ -13,6 +13,9 @@
               ".validate": "newData.isBoolean()"
             }
           },
+          "overlay": {
+            ".validate": "newData.isString() && newData.val().length <= 30"
+          },
           "$other": {
             ".validate": false
           }
@@ -71,6 +74,38 @@
         },
         "ot": {
           ".write": "$gid.matches(/^[a-z0-9_-]{6,40}$/)"
+        },
+        "marks": {
+          ".write": "$gid.matches(/^[a-z0-9_-]{6,40}$/)",
+          "$id": {
+            "u": {
+              ".validate": "newData.isString() && newData.val().length <= 20"
+            },
+            "n": {
+              ".validate": "newData.isString() && newData.val().length <= 20"
+            },
+            "i": {
+              ".validate": "newData.isString() && newData.val().length <= 8"
+            },
+            "c": {
+              ".validate": "newData.isString() && newData.val().length <= 7"
+            },
+            "x": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            },
+            "la": {
+              ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90"
+            },
+            "lo": {
+              ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180"
+            },
+            "t": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
         },
         "$other": {
           ".validate": false
