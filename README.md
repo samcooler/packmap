@@ -93,10 +93,11 @@ or dashes), which gives a link like `packmap.samcooler.com/#howl-2026` but can b
 
 ## Stars and outlines
 
-- **Stars:** tap the star button, then the map, to mark a spot for the pack with an optional note of up to
+- **Stars:** tap the star button to mark the spot where you are standing for the pack, with an optional note of up to
   50 characters. Tapping a star shows the note, who left it, and directions. One star per person every
   20 minutes (enforced in the app, not the database); stars disappear after 3 hours, and whoever left one
-  or a pack owner can remove it sooner.
+  or a pack owner can remove it sooner. For 20 seconds after dropping one there is an Undo
+  button, which also gives the star back.
 - **Outlines:** a pack owner can switch on a boundary drawn on everyone's map; everything outside it is dimmed. Outlines are defined in
   `OVERLAYS` at the top of `app.js` as lists of `[lat, lng]` corners.
 

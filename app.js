@@ -4,6 +4,7 @@ const COLORS = ['#ff5d5d', '#ffa53d', '#ffe14d', '#6be675', '#3dd6d0', '#5aa2ff'
 const ICONS = ['🐺', '🦊', '🐻', '🐼', '🐯', '🦁', '🐸', '🐙', '🦉', '🦇', '🦄', '🐝', '🦋', '🐢', '🐬', '🦖', '🐧', '🦩', '👽', '🤖', '👻', '💀', '🎃', '🍄', '🌵', '🌈', '🔥', '⚡', '⭐', '🌙', '💎', '🍕', '🎈', '🎧', '🚀'];
 const SOUNDS = [['chime', 'Chime'], ['howl', 'Wolf howl']];   // ping sounds a pack can use
 const MARK_COOLDOWN_MS = 20 * 60_000;   // one pin per person per this long
+const UNDO_MS = 20_000;                 // how long the Undo button stays after dropping a star
 const NOTE_MAX = 50;                    // longest note on a pin
 const STAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l3.1 6.5 7.1.9-5.2 4.9 1.3 7-6.3-3.4-6.3 3.4 1.3-7L1.8 9.2l7.1-.9z"/></svg>';
 const MARK_KEEP_MS = 3 * 3_600_000;     // pins disappear after this long
@@ -79,9 +80,17 @@ function fmtAgo(ms) {
   return `${Math.floor(m / 60)}h ${m % 60}m ago`;
 }
 let toastTimer;
-function toast(msg) {
-  $('toast').textContent = msg; $('toast').hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 2200);
+/** Brief message. With `action`, it stays for `ms` and carries a button, e.g. Undo. */
+function toast(msg, action, ms = 2200) {
+  const el = $('toast');
+  el.textContent = msg; el.hidden = false; el.classList.toggle('act', !!action);
+  if (action) {
+    const b = document.createElement('button');
+    b.textContent = action.label;
+    b.onclick = () => { el.hidden = true; action.run(); };
+    el.append(b);
+  }
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, ms);
 }
 const banners = {};
 function banner(key, msg) {
@@ -115,7 +124,7 @@ async function firebaseStore(group, uid) {
     patch: (p) => db.update(meRef, p),
     move: (p) => db.update(meRef, { ...p, t: db.serverTimestamp() }),   // position only: a tiny message
     remove: (id) => Promise.all([db.remove(db.ref(d, `${path}/${id}`)), db.remove(db.ref(d, `groups/${group}/ot/${id}`)), db.remove(db.ref(d, `groups/${group}/pings/${id}`))]),
-    addMark: (m) => db.push(db.ref(d, `groups/${group}/marks`), { ...m, t: db.serverTimestamp() }),
+    addMark: (m) => db.push(db.ref(d, `groups/${group}/marks`), { ...m, t: db.serverTimestamp() }).then((r) => r.key),
     removeMark: (id) => db.remove(db.ref(d, `groups/${group}/marks/${id}`)),
     onMarks: (f) => db.onValue(db.ref(d, `groups/${group}/marks`), (s) => f(s.val() || {})),
     whoami: () => whoami,
@@ -157,7 +166,7 @@ function localStore(group, uid) {
     remove: (id) => { const all = read(); delete all[id]; put(all); },
     watchTrack: (id, f) => { trackCbs[id] = f; },
     trackUrl: () => null,
-    addMark: async (m) => { const all = load(`${key}.marks`, {}); all[randId(10)] = { ...m, t: Date.now() }; save(`${key}.marks`, all); marksCb(all); },
+    addMark: async (m) => { const all = load(`${key}.marks`, {}); const id = randId(10); all[id] = { ...m, t: Date.now() }; save(`${key}.marks`, all); marksCb(all); return id; },
     removeMark: async (id) => { const all = load(`${key}.marks`, {}); delete all[id]; save(`${key}.marks`, all); marksCb(all); },
     onMarks: (f) => { marksCb = f; f(load(`${key}.marks`, {})); },
     whoami: () => Promise.resolve(`demo${uid}`),
@@ -203,7 +212,7 @@ const tracks = new Map();   // uid -> screen-off fixes [{ la, lo, ac, t }], olde
 const watched = new Set();
 const layers = new Map();
 let packMeta = {}, myAuth = null;   // pack-wide settings, and this device's sign-in id (null until signed in)
-let marks = {}, placing = false, overlayLayer = null, pendingMark = null;
+let marks = {}, overlayLayer = null, pendingMark = null;
 const markLayers = new Map();   // mark id -> { marker, key }
 let lastList = [];           // what render() last drew, for looking up who pinged   // uid -> { marker, line, circle, key }
 
@@ -248,7 +257,7 @@ function initMap() {
   addBasemap();
   map.attributionControl.setPrefix(false);
   window.packmapMap = map;   // handy for poking at the map from the browser console
-  map.on('click', (e) => { if (placing) dropMark(e.latlng); else select(null); });
+  map.on('click', () => select(null));
   new ResizeObserver(() => map.invalidateSize()).observe($('map'));   // phone rotation, address bar hiding
 }
 
@@ -501,21 +510,15 @@ function renderMarkSheet(id) {
   $('sheet-remove').onclick = () => { Promise.resolve(store.removeMark(id)).catch(() => toast('Could not remove the star')); select(null); };
 }
 
-function setPlacing(on) {
-  placing = on;
-  banner('mark', on ? 'Tap the map where you want your star. Tap the star button again to cancel.' : null);
-  $('btn-mark').classList.toggle('on', on); $('map').classList.toggle('placing', on);
-}
-
+/** A star always goes where you are standing right now. */
 function startMark() {
-  if (placing) return setPlacing(false);
   const wait = MARK_COOLDOWN_MS - (Date.now() - load(lastMarkKey(), 0));
   if (wait > 0) return toast(`You can leave your next star in ${Math.ceil(wait / 60000)} min`);
-  setPlacing(true);
+  if (!pos) return toast('Still finding your location');
+  dropMark({ lat: pos.la, lng: pos.lo });
 }
 
 function dropMark(latlng) {
-  setPlacing(false);
   pendingMark = latlng;
   $('note-text').value = ''; $('note-count').textContent = `0 / ${NOTE_MAX}`;
   $('note').hidden = false;
@@ -528,7 +531,12 @@ function saveMark() {
   if (!at) return;
   save(lastMarkKey(), Date.now());
   Promise.resolve(store.addMark({ u: me.id, n: me.name, i: me.icon, c: okColor(me.color), la: r5(at.lat), lo: r5(at.lng), x: note }))
-    .then(() => toast('Star dropped'), () => { localStorage.removeItem(lastMarkKey()); toast('Could not drop the star'); });
+    .then((id) => toast('Star dropped', {
+      label: 'Undo',
+      run: () => Promise.resolve(store.removeMark(id)).then(
+        () => { localStorage.removeItem(lastMarkKey()); toast('Star removed'); },   // and you get your star back
+        () => toast('Could not remove the star')),
+    }, UNDO_MS), () => { localStorage.removeItem(lastMarkKey()); toast('Could not drop the star'); });
 }
 
 // ---------- pack outline ----------
