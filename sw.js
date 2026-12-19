@@ -25,7 +25,8 @@ async function cacheFirst(cacheName, req, limit) {
 async function networkFirst(req) {
   const cache = await caches.open(SHELL);
   try {
-    const res = await fetch(req);
+    // Skip the browser's own cache, or an update could take an hour to reach people.
+    const res = await fetch(req.url, { cache: 'no-cache' });
     if (res.ok) cache.put(req, res.clone());
     return res;
   } catch (err) {
