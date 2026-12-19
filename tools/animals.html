@@ -22,9 +22,17 @@
     document.body.insertAdjacentHTML('beforeend', `<h2>${n}</h2><div class="row">
       ${cell('', 'walking', `<div class="big">${img('walk')}</div>`)}
       ${cell('', 'sitting', `<div class="big">${img('sit')}</div>`)}
+      ${cell('', 'sit, stand up, walk, sit down', `<div class="big"><img class="an seq" data-n="${n}" alt=""></div>`)}
       ${cell('', 'walking, map size', `<span class="av"><span>${img('walk')}</span></span>`)}
       ${cell('', 'sitting, map size', `<span class="av"><span>${img('sit')}</span></span>`)}
       ${cell('away', 'offline', `<span class="av"><span>${img('still')}</span></span>`)}
     </div>`);
+  }
+  // The transition cell plays the files in the order the app would: sitting, standing up, walking, sitting down.
+  const steps = [['sit', 3000], ['rise', 900], ['walk', 3900], ['settle', 900]];
+  for (const el of document.querySelectorAll('img.seq')) {
+    let i = 0;
+    const next = () => { const [k, ms] = steps[i++ % steps.length]; el.src = `../animals/${el.dataset.n}-${k}.webp?${Date.now()}`; setTimeout(next, ms); };
+    next();
   }
 </script>

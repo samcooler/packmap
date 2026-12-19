@@ -10,6 +10,7 @@ import os, pathlib, subprocess, sys, tempfile
 BIG = int(os.environ.get('BIG', 180))   # size of the large frames, in px
 WALK = [float(x) for x in os.environ.get('WALK', '0,.3,.6,.9').split(',')]   # moments (s) to freeze the walk at
 SIT = [float(x) for x in os.environ.get('SIT', '0,5.5').split(',')]
+RISE = [float(x) for x in os.environ.get('RISE', '').split(',') if x]   # moments in the stand-up move
 
 root = pathlib.Path(__file__).resolve().parent.parent
 out, names = pathlib.Path(sys.argv[1]).resolve(), sys.argv[2:]
@@ -17,7 +18,7 @@ rows = []
 for n in names:
     svg = (root / 'tools' / 'animals' / f'{n}.svg').read_text(encoding='utf-8')
     cells = []
-    for pose, delays in (('moving', WALK), ('still', SIT)):
+    for pose, delays in (('moving', WALK), ('still', SIT), ('rising', RISE)):
         for d in delays:
             cells.append(f'<div class="cell {pose}" style="--d:-{d}s"><div class="big">{svg}</div><small>{pose} @{d}s</small></div>')
     for pose in ('moving', 'still'):
@@ -42,6 +43,6 @@ for (const cell of document.querySelectorAll('.cell')) {{
 with tempfile.NamedTemporaryFile('w', suffix='.html', delete=False, encoding='utf-8') as f:
     f.write(html)
 subprocess.run(['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '--headless=new', '--disable-gpu', '--hide-scrollbars',
-                f'--screenshot={out}', f'--window-size={(BIG + 10) * (len(WALK) + len(SIT)) + 260},{20 + (BIG + 70) * len(names)}', f'file://{f.name}'],
+                f'--screenshot={out}', f'--window-size={(BIG + 10) * (len(WALK) + len(SIT) + len(RISE)) + 260},{20 + (BIG + 70) * len(names)}', f'file://{f.name}'],
                check=True, capture_output=True, timeout=120)
 print(out)
