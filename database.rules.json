@@ -4,6 +4,10 @@
       "$gid": {
         ".read": "$gid.matches(/^[a-z0-9_-]{6,40}$/)",
         ".write": "$gid.matches(/^[a-z0-9_-]{6,40}$/)",
+        "meta": {
+          "sound": { ".validate": "newData.isString() && newData.val().matches(/^(chime|howl)$/)" },
+          "$other": { ".validate": false }
+        },
         "pings": {
           "$uid": {
             "t": { ".validate": "newData.isNumber()" },

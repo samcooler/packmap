@@ -6,7 +6,7 @@ const TILES = 'packmap-tiles-v1';
 const TILE_LIMIT = 800;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['./', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest'])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['./', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest', 'sounds/howl.m4a'])).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 

@@ -148,3 +148,4 @@ button { cursor: pointer; }
 .ping i:nth-child(2) { animation-delay: .35s; }
 .ping i:nth-child(3) { animation-delay: .7s; }
 @keyframes ping-ring { 0% { transform: scale(1); opacity: .95; } 100% { transform: scale(6.5); opacity: 0; } }
+.ping.long i { animation-duration: 2.6s; animation-iteration-count: 3; }

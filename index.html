@@ -76,6 +76,9 @@
       </label>
       <p class="dim small">Choose your own, like <b>howl-2026</b>, to get a link you can say out loud. Anyone who guesses the code can see the pack, so leave it blank for a private one. Typing an existing code joins that pack.</p>
       <p class="small err" id="code-err"></p>
+      <label>Ping sound for this pack
+        <select id="in-sound"></select>
+      </label>
     </div>
     <button class="action primary big" id="welcome-go" type="submit">Join</button>
     <p class="dim small">Your location is shared with this pack only while Packmap is open on your screen.</p>
@@ -98,6 +101,9 @@
     <div class="swatches" id="set-swatches"></div>
     <label>After I leave, keep my trace for
       <select id="set-ttl"></select>
+    </label>
+    <label>Ping sound for the whole pack
+      <select id="set-sound"></select>
     </label>
     <label class="check"><input type="checkbox" id="set-wake"> Keep screen on while open</label>
     <button class="action" id="btn-track">Keep sharing with screen off…</button>

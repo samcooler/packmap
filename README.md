@@ -75,6 +75,7 @@ The button configures OwnTracks to post its location straight into that person's
 - `database.rules.json`: anyone who knows a pack's code can read and write that pack; nobody can list packs.
 - `sw.js` + `manifest.webmanifest`: home-screen install and fast reopening on bad signal.
 - `tools/make_icons.py`: regenerates the icons.
+- `sounds/howl.m4a`: the wolf-howl ping sound ("Wolf Howl" by freeeverythingxx, from Pixabay).
 
 The pack code in the link (`#g=...`) is the only key. Anyone with the link can see the pack.
 Codes are random by default. When starting a pack you can choose your own (6 to 40 letters, numbers

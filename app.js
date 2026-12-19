@@ -2,6 +2,7 @@ import { firebaseConfig } from './config.js';
 
 const COLORS = ['#ff5d5d', '#ffa53d', '#ffe14d', '#6be675', '#3dd6d0', '#5aa2ff', '#b18cff', '#ff7ad1'];
 const ICONS = ['🐺', '🦊', '🐻', '🐼', '🐯', '🦁', '🐸', '🐙', '🦉', '🦇', '🦄', '🐝', '🦋', '🐢', '🐬', '🦖', '🐧', '🦩', '👽', '🤖', '👻', '💀', '🎃', '🍄', '🌵', '🌈', '🔥', '⚡', '⭐', '🌙', '💎', '🍕', '🎈', '🎧', '🚀'];
+const SOUNDS = [['chime', 'Chime'], ['howl', 'Wolf howl']];   // ping sounds a pack can use
 const TTLS = [[0, 'Disappear right away'], [15, '15 minutes'], [60, '1 hour'], [240, '4 hours'], [720, '12 hours']];
 const STALE_MS = 45_000;        // no update for this long = treated as having left
 const BG_FRESH_MS = 180_000;   // a screen-off fix newer than this still counts as "here"
@@ -84,6 +85,8 @@ async function firebaseStore(group, uid) {
     write: (rec) => db.set(meRef, { ...rec, t: db.serverTimestamp() }),
     patch: (p) => db.update(meRef, p),
     remove: (id) => Promise.all([db.remove(db.ref(d, `${path}/${id}`)), db.remove(db.ref(d, `groups/${group}/ot/${id}`))]),
+    setMeta: (m) => db.update(db.ref(d, `groups/${group}/meta`), m),          // pack-wide settings
+    onMeta: (f) => db.onValue(db.ref(d, `groups/${group}/meta`), (s) => f(s.val() || {})),
     ping: () => db.set(db.ref(d, `groups/${group}/pings/${uid}`), { t: db.serverTimestamp() }),   // one slot per member
     onPings: (f) => db.onValue(db.ref(d, `groups/${group}/pings`), (s) => f(s.val() || {})),
     // Screen-off tracking: the OwnTracks app posts straight into groups/<pack>/ot/<member> over Firebase's REST API.
@@ -98,6 +101,7 @@ function localStore(group, uid) {
   const read = () => load(key, {});
   let cb = () => {}, bots = {};
   const trackCbs = {};
+  let metaCb = () => {};
   const pingCh = 'BroadcastChannel' in window ? new BroadcastChannel(`${key}.pings`) : null;
   const emit = () => cb({ ...read(), ...bots });
   if (ch) ch.onmessage = emit;
@@ -112,6 +116,8 @@ function localStore(group, uid) {
     remove: (id) => { const all = read(); delete all[id]; put(all); },
     watchTrack: (id, f) => { trackCbs[id] = f; },
     trackUrl: () => null,
+    setMeta: (m) => { save(`${key}.meta`, { ...load(`${key}.meta`, {}), ...m }); metaCb(load(`${key}.meta`, {})); },
+    onMeta: (f) => { metaCb = f; f(load(`${key}.meta`, {})); },
     ping: () => { const k = `${key}.pings`, all = load(k, {}); all[uid] = { t: Date.now() }; save(k, all); pingCh?.postMessage(1); },
     onPings: (f) => { if (pingCh) pingCh.onmessage = () => f(load(`${key}.pings`, {})); },
     // Pretend friends so the map has something to show before Firebase is set up.
@@ -369,11 +375,34 @@ function locationFailed(err) {
 }
 
 // ---------- pings: a chime and a ripple on everyone's map ----------
-let actx = null, lastPing = 0;
+let actx = null, lastPing = 0, packSound = 'chime', newPackSound = null, howlBuf = null, howlLoading = null;
 const seenPing = {};
 // Phones only allow sound after a touch, so wake the audio engine on the first one.
 function unlockAudio() {
   try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch { /* no audio */ }
+  if (packSound === 'howl') loadHowl();
+}
+
+function loadHowl() {
+  if (howlBuf || howlLoading || !actx) return;
+  howlLoading = fetch('sounds/howl.m4a').then((r) => r.arrayBuffer()).then((b) => actx.decodeAudioData(b))
+    .then((buf) => { howlBuf = buf; }).catch(() => { howlLoading = null; });
+}
+
+/** The pack's ping sound. Falls back to the chime while the howl is still downloading. */
+function playPing(uid) {
+  if (!actx || actx.state !== 'running') return;
+  if (packSound !== 'howl') return chime(uid);
+  if (!howlBuf) { loadHowl(); return chime(uid); }
+  const src = actx.createBufferSource(), g = actx.createGain();
+  src.buffer = howlBuf; g.gain.value = 0.9;
+  src.connect(g).connect(actx.destination); src.start();
+}
+
+function setPackSound(v) {
+  packSound = SOUNDS.some(([k]) => k === v) ? v : 'chime';
+  $('set-sound').value = packSound;
+  if (packSound === 'howl') loadHowl();
 }
 for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, unlockAudio, { capture: true, passive: true });
 
@@ -399,16 +428,16 @@ function showPing(uid) {
   if (!x && !m && !self) return;
   const name = self ? me.name : x?.name || String(m?.n || '?').slice(0, 20);
   const icon = self ? me.icon : x?.icon || okIcon(m?.i), color = self ? okColor(me.color) : x?.color || okColor(m?.c);
-  chime(uid);
+  playPing(uid);
   navigator.vibrate?.([70, 60, 70, 60, 140]);
   toast(self ? 'Ping sent to the pack' : `${icon} ${name} pinged`);
   const ly = layers.get(uid);
   if (!ly || !map) return;
   const ripple = L.marker(ly.marker.getLatLng(), {
     interactive: false, keyboard: false, zIndexOffset: -1000,
-    icon: L.divIcon({ className: 'pin-wrap', iconSize: [0, 0], html: `<div class="ping" style="--c:${color}"><i></i><i></i><i></i></div>` }),
+    icon: L.divIcon({ className: 'pin-wrap', iconSize: [0, 0], html: `<div class="ping${packSound === 'howl' ? ' long' : ''}" style="--c:${color}"><i></i><i></i><i></i></div>` }),
   }).addTo(map);
-  setTimeout(() => ripple.remove(), 3400);
+  setTimeout(() => ripple.remove(), packSound === 'howl' ? 8600 : 3400);
 }
 
 function onPings(all) {
@@ -422,7 +451,7 @@ function onPings(all) {
 }
 
 function sendPing() {
-  if (!store || Date.now() - lastPing < 4000) return;        // no machine-gunning
+  if (!store || Date.now() - lastPing < (packSound === 'howl' ? 8000 : 4000)) return;        // no machine-gunning
   lastPing = Date.now();
   showPing(me.id);
   Promise.resolve().then(() => store.ping()).catch(() => toast('Could not send the ping'));
@@ -502,6 +531,9 @@ function wireUi() {
   };
   $('settings-close').onclick = () => { $('settings').hidden = true; };
   $('settings').onclick = (e) => { if (e.target === $('settings')) $('settings').hidden = true; };
+  $('set-sound').replaceChildren(...SOUNDS.map(([v, t]) => new Option(t, v)));
+  $('in-sound').replaceChildren(...SOUNDS.map(([v, t]) => new Option(t, v)));
+  $('set-sound').onchange = (e) => { setPackSound(e.target.value); store.setMeta({ sound: packSound }); };
   $('set-ttl').replaceChildren(...TTLS.map(([v, t]) => new Option(t, v)));
   $('set-name').onchange = (e) => { me.name = e.target.value.trim().slice(0, 20) || me.name; changed(); };
   $('set-ttl').onchange = (e) => { me.ttl = Number(e.target.value); changed(); };
@@ -573,12 +605,15 @@ function welcome() {
       const code = creating ? $('in-code').value.trim().toLowerCase() : '';
       $('code-err').textContent = '';
       if (code && !CODE_RE.test(code)) { $('code-err').textContent = 'Use 6 to 40 letters, numbers or dashes, with no spaces.'; return; }
+      let existing = false;
       if (code && firebaseConfig) {            // a chosen code may already be someone's pack
         try {
           const r = await fetch(`${String(firebaseConfig.databaseURL).replace(/\/+$/, '')}/groups/${code}/members.json?shallow=true`);
-          if (r.ok && await r.json() && !confirm(`A pack called "${code}" already exists. Join it?`)) return;
+          existing = r.ok && !!(await r.json());
+          if (existing && !confirm(`A pack called "${code}" already exists. Join it?`)) return;
         } catch { /* offline: carry on */ }
       }
+      if (creating && !existing) newPackSound = $('in-sound').value;   // only a brand-new pack takes the chosen sound
       if (code) gid = code;
       me.name = name; saveMe();
       $('welcome').hidden = true;
@@ -623,6 +658,8 @@ async function main() {
     if (ok) publish();
   });
 
+  if (newPackSound) store.setMeta({ sound: newPackSound });
+  store.onMeta((m) => setPackSound(m.sound));
   store.onPings(onPings);
   startLocation();
   syncWake();
