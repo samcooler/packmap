@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Packmap</title>
+<meta name="theme-color" content="#0b0d12">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Packmap">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="anonymous">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map"></div>
+
+<header id="topbar" hidden>
+  <div class="pill" id="title">Packmap</div>
+  <div class="spacer"></div>
+  <button class="pill btn" id="btn-share">Invite</button>
+  <button class="pill btn" id="btn-settings" aria-label="Settings">⚙</button>
+</header>
+
+<div id="banner" hidden></div>
+
+<div id="fabs" hidden>
+  <button class="fab" id="btn-fit" aria-label="Show everyone">◎</button>
+  <button class="fab" id="btn-me" aria-label="Center on me">➤</button>
+</div>
+
+<div id="bottom" hidden>
+  <section id="sheet" hidden>
+    <div class="sheet-head">
+      <span class="dot" id="sheet-dot"></span>
+      <div class="grow">
+        <div id="sheet-name"></div>
+        <div id="sheet-sub" class="dim"></div>
+      </div>
+      <button class="x" id="sheet-close" aria-label="Close">✕</button>
+    </div>
+    <div class="row">
+      <a class="action primary" id="sheet-dir" target="_blank" rel="noopener">Directions</a>
+      <button class="action" id="sheet-center">Center</button>
+    </div>
+  </section>
+  <nav id="chips"></nav>
+</div>
+
+<div id="toast" hidden></div>
+
+<!-- Welcome / join -->
+<div class="overlay" id="welcome" hidden>
+  <form class="card" id="welcome-form">
+    <h1>Packmap</h1>
+    <p class="dim" id="welcome-msg"></p>
+    <label>Your name
+      <input id="in-name" maxlength="20" autocomplete="nickname" required placeholder="e.g. Sam">
+    </label>
+    <div class="label">Your colour</div>
+    <div class="swatches" id="welcome-swatches"></div>
+    <button class="action primary big" id="welcome-go" type="submit">Join</button>
+    <p class="dim small">Your location is shared with this pack only while Packmap is open on your screen.</p>
+  </form>
+</div>
+
+<!-- Settings -->
+<div class="overlay" id="settings" hidden>
+  <div class="card">
+    <div class="sheet-head"><h2 class="grow">Settings</h2><button class="x" id="settings-close" aria-label="Close">✕</button></div>
+    <label>Your name
+      <input id="set-name" maxlength="20">
+    </label>
+    <div class="label">Your colour</div>
+    <div class="swatches" id="set-swatches"></div>
+    <label>After I leave, keep my trace for
+      <select id="set-ttl"></select>
+    </label>
+    <label class="check"><input type="checkbox" id="set-wake"> Keep screen on while open</label>
+    <button class="action" id="btn-install" hidden>Add to home screen</button>
+    <p class="dim small" id="install-hint"></p>
+    <button class="action danger" id="btn-leave">Leave this pack</button>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="anonymous"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

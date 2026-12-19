@@ -1,0 +1,460 @@
+import { firebaseConfig } from './config.js';
+
+const COLORS = ['#ff5d5d', '#ffa53d', '#ffe14d', '#6be675', '#3dd6d0', '#5aa2ff', '#b18cff', '#ff7ad1'];
+const TTLS = [[0, 'Disappear right away'], [15, '15 minutes'], [60, '1 hour'], [240, '4 hours'], [720, '12 hours']];
+const STALE_MS = 45_000;        // no update for this long = treated as having left
+const PUBLISH_MS = 3_000;       // at most one upload per this interval
+const HEARTBEAT_MS = 15_000;    // upload even when standing still
+const TRAIL_STEP_M = 10;        // add a trace point after moving this far
+const TRAIL_MAX = 250;
+const FIREBASE_V = '10.14.1';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const okColor = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#ffffff');
+const r5 = (n) => Math.round(n * 1e5) / 1e5;
+const imperial = /^en-(US|LR|MM)/.test(navigator.language || '');
+
+// ---------- saved state ----------
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
+const randId = (n) => {
+  const abc = 'abcdefghijkmnpqrstuvwxyz23456789';
+  return [...crypto.getRandomValues(new Uint8Array(n))].map((b) => abc[b % abc.length]).join('');
+};
+
+const me = Object.assign({ id: randId(12), name: '', color: COLORS[Math.floor(Math.random() * COLORS.length)], ttl: 60, wake: true },
+  load('packmap.me', {}));
+const saveMe = () => save('packmap.me', me);
+
+const gidFromHash = () => (location.hash.match(/g=([A-Za-z0-9_-]{16,40})/) || [])[1] || null;
+let gid = gidFromHash() || load('packmap.group', null);
+
+// ---------- helpers ----------
+function dist(a, b) {
+  const R = 6371000, p = Math.PI / 180;
+  const dLa = (b.la - a.la) * p, dLo = (b.lo - a.lo) * p;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(a.la * p) * Math.cos(b.la * p) * Math.sin(dLo / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function fmtDist(m) {
+  if (imperial) { const ft = m * 3.281; return ft < 1000 ? `${Math.round(ft / 10) * 10} ft` : `${(m / 1609.34).toFixed(1)} mi`; }
+  return m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
+}
+function fmtAgo(ms) {
+  const m = Math.round(ms / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  return `${Math.floor(m / 60)}h ${m % 60}m ago`;
+}
+let toastTimer;
+function toast(msg) {
+  $('toast').textContent = msg; $('toast').hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 2200);
+}
+const banners = {};
+function banner(key, msg) {
+  if (msg) banners[key] = msg; else delete banners[key];
+  const all = Object.values(banners);
+  $('banner').hidden = !all.length; $('banner').textContent = all.join(' · ');
+}
+
+// ---------- stores: Firebase (real) or local (demo) ----------
+async function firebaseStore(group, uid) {
+  const base = `https://www.gstatic.com/firebasejs/${FIREBASE_V}`;
+  const [{ initializeApp }, db] = await Promise.all([import(`${base}/firebase-app.js`), import(`${base}/firebase-database.js`)]);
+  const d = db.getDatabase(initializeApp(firebaseConfig));
+  const path = `groups/${group}/members`;
+  const meRef = db.ref(d, `${path}/${uid}`);
+  let offset = 0;
+  db.onValue(db.ref(d, '.info/serverTimeOffset'), (s) => { offset = s.val() || 0; });
+  return {
+    demo: false,
+    now: () => Date.now() + offset,
+    onMembers: (f) => db.onValue(db.ref(d, path), (s) => f(s.val() || {})),
+    onConnection: (f) => db.onValue(db.ref(d, '.info/connected'), (s) => {
+      if (s.val()) db.onDisconnect(meRef).update({ live: false });   // server marks us gone if we drop
+      f(!!s.val());
+    }),
+    write: (rec) => db.set(meRef, { ...rec, t: db.serverTimestamp() }),
+    patch: (p) => db.update(meRef, p),
+    remove: (id) => db.remove(db.ref(d, `${path}/${id}`)),
+  };
+}
+
+function localStore(group, uid) {
+  const key = `packmap.demo.${group}`;
+  const ch = 'BroadcastChannel' in window ? new BroadcastChannel(key) : null;
+  const read = () => load(key, {});
+  let cb = () => {}, bots = {};
+  const emit = () => cb({ ...read(), ...bots });
+  if (ch) ch.onmessage = emit;
+  const put = (all) => { save(key, all); ch?.postMessage(1); emit(); };
+  return {
+    demo: true,
+    now: () => Date.now(),
+    onMembers: (f) => { cb = f; emit(); },
+    onConnection: (f) => f(true),
+    write: (rec) => { const all = read(); all[uid] = { ...rec, t: Date.now() }; put(all); },
+    patch: (p) => { const all = read(); if (all[uid]) { Object.assign(all[uid], p); put(all); } },
+    remove: (id) => { const all = read(); delete all[id]; put(all); },
+    // Pretend friends so the map has something to show before Firebase is set up.
+    startBots(c) {
+      if (Object.keys(bots).length) return;
+      const walk = (la, lo, n, step) => { const tr = []; for (let i = 0; i < n; i++) { la += (Math.random() - .3) * step; lo += (Math.random() - .5) * step; tr.push([r5(la), r5(lo), 0]); } return tr; };
+      const mk = (id, n, c2, dLa, dLo, live, agoMin) => {
+        const tr = walk(c.la + dLa, c.lo + dLo, 14, 0.0004), t = Date.now() - agoMin * 60000;
+        tr.forEach((p, i) => { p[2] = t - (tr.length - i) * 40000; });
+        const last = tr[tr.length - 1];
+        bots[id] = { n, c: c2, la: last[0], lo: last[1], ac: 15, live, ttl: 60, tr, t };
+      };
+      mk('bot1', 'Juno (demo)', '#ff7ad1', 0.003, 0.002, true, 0);
+      mk('bot2', 'Kai (demo)', '#6be675', -0.002, 0.004, true, 0);
+      mk('bot3', 'Rio (demo)', '#ffa53d', 0.001, -0.005, false, 12);
+      setInterval(() => {
+        for (const b of [bots.bot1, bots.bot2]) {
+          b.la = r5(b.la + (Math.random() - .45) * 0.00012); b.lo = r5(b.lo + (Math.random() - .5) * 0.00012);
+          b.t = Date.now(); b.tr.push([b.la, b.lo, b.t]);
+        }
+        emit();
+      }, 4000);
+      emit();
+    },
+  };
+}
+
+// ---------- map ----------
+let map, store, pos = null, members = {}, selected = null, connected = true, firstFix = true;
+let trail = [], lastPub = 0, pubTimer = null;
+const chipEls = new Map(); // uid -> chip button
+const layers = new Map();   // uid -> { marker, line, circle, key }
+
+function initMap() {
+  map = L.map('map', { zoomControl: false, attributionControl: true }).setView([20, 0], 2);
+  // OpenStreetMap's own tiles (free, no key); style.css darkens them for night use.
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  }).addTo(map);
+  map.attributionControl.setPrefix(false);
+  map.on('click', () => select(null));
+  new ResizeObserver(() => map.invalidateSize()).observe($('map'));   // phone rotation, address bar hiding
+}
+
+/** What everyone should see for a member right now: live, away (with age), or hidden. */
+function statusOf(uid, m, now) {
+  if (uid === me.id) return { live: true, age: 0 };
+  const age = Math.max(0, now - (m.t || 0));
+  if (m.live && age < STALE_MS) return { live: true, age };
+  if (age > (m.ttl || 0) * 60000) return null;
+  return { live: false, age };
+}
+
+function everyone() {
+  const all = { ...members };
+  if (pos) all[me.id] = { n: me.name, c: me.color, la: pos.la, lo: pos.lo, ac: pos.ac, live: true, ttl: me.ttl, tr: trail, t: store.now() };
+  else delete all[me.id];
+  return all;
+}
+
+function render() {
+  if (!map || !store) return;
+  const now = store.now(), all = everyone(), seen = new Set(), list = [];
+  for (const [uid, m] of Object.entries(all)) {
+    if (typeof m?.la !== 'number' || typeof m?.lo !== 'number') continue;
+    const st = statusOf(uid, m, now);
+    if (!st) continue;
+    seen.add(uid);
+    const self = uid === me.id, color = okColor(m.c), name = String(m.n || '?').slice(0, 20);
+    const ago = st.live ? '' : fmtAgo(st.age);
+    list.push({ uid, m, st, self, color, name, ago });
+
+    let ly = layers.get(uid);
+    if (!ly) {
+      ly = {
+        marker: L.marker([m.la, m.lo], { icon: L.divIcon({ className: 'pin-wrap', iconSize: [0, 0] }), keyboard: false }).addTo(map),
+        line: L.polyline([], { weight: 3, opacity: .7, dashArray: '2 7', lineCap: 'round', interactive: false }).addTo(map),
+        circle: null, key: '',
+      };
+      ly.marker.on('click', (e) => { L.DomEvent.stopPropagation(e); select(uid); });
+      layers.set(uid, ly);
+    }
+    const key = [name, color, ago, self, selected === uid].join('|');
+    if (key !== ly.key) {
+      ly.key = key;
+      const cls = `pin${st.live ? '' : ' away'}${self ? ' self' : ''}${selected === uid ? ' sel' : ''}`;
+      ly.marker.setIcon(L.divIcon({
+        className: 'pin-wrap', iconSize: [0, 0],
+        html: `<div class="${cls}" style="--c:${color}"><span class="pd"></span><span class="lbl">${esc(self ? 'You' : name)}${ago ? ` · ${esc(ago)}` : ''}</span></div>`,
+      }));
+      ly.marker.setZIndexOffset(self ? 1000 : st.live ? 500 : 0);
+      ly.line.setStyle({ color, opacity: st.live ? .75 : .5 });
+    }
+    ly.marker.setLatLng([m.la, m.lo]);
+
+    // Trace: only the part newer than the member's chosen duration.
+    const keep = (m.ttl || 0) * 60000;
+    const pts = (Array.isArray(m.tr) ? m.tr : []).filter((p) => Array.isArray(p) && now - p[2] < keep).map((p) => [p[0], p[1]]);
+    pts.push([m.la, m.lo]);
+    ly.line.setLatLngs(pts.length > 1 ? pts : []);
+
+    // Accuracy ring, only when the fix is rough enough to matter.
+    const ring = st.live && m.ac > 25 ? Math.min(m.ac, 500) : 0;
+    if (ring && !ly.circle) ly.circle = L.circle([m.la, m.lo], { radius: ring, color, weight: 1, opacity: .4, fillOpacity: .08, interactive: false }).addTo(map);
+    if (ring && ly.circle) ly.circle.setLatLng([m.la, m.lo]).setRadius(ring);
+    if (!ring && ly.circle) { ly.circle.remove(); ly.circle = null; }
+  }
+  for (const [uid, ly] of layers) {
+    if (seen.has(uid)) continue;
+    ly.marker.remove(); ly.line.remove(); ly.circle?.remove(); layers.delete(uid);
+    if (selected === uid) selected = null;
+  }
+  renderChips(list);
+  renderSheet(list);
+  const others = list.filter((x) => !x.self && x.st.live).length;
+  $('title').textContent = `Packmap · ${others + (pos ? 1 : 0)} here`;
+}
+
+function subline(x) {
+  const parts = [x.st.live ? (x.self ? 'sharing now' : 'here now') : `left ${x.ago}`];
+  if (!x.self && pos) parts.push(fmtDist(dist(pos, x.m)));
+  return parts.join(' · ');
+}
+
+function renderChips(list) {
+  list.sort((a, b) => (b.self - a.self) || (b.st.live - a.st.live) || a.name.localeCompare(b.name));
+  // Update chips in place: rebuilding them on every refresh would swallow taps on a phone.
+  const box = $('chips');
+  $('chips-empty')?.remove();
+  list.forEach((x, i) => {
+    let b = chipEls.get(x.uid);
+    if (!b) {
+      b = document.createElement('button');
+      b.onclick = () => { const l = layers.get(x.uid); select(x.uid); if (l) map.setView(l.marker.getLatLng(), Math.max(map.getZoom(), 16)); };
+      chipEls.set(x.uid, b);
+    }
+    const key = [x.name, x.color, x.self, x.st.live, selected === x.uid, subline(x)].join('|');
+    if (b.dataset.key !== key) {
+      b.dataset.key = key;
+      b.className = `chip${x.st.live ? '' : ' away'}${selected === x.uid ? ' sel' : ''}`;
+      b.style.setProperty('--c', x.color);
+      b.innerHTML = `<span class="dot"></span><span><div class="nm">${esc(x.self ? `${x.name} (you)` : x.name)}</div><div class="sub">${esc(subline(x))}</div></span>`;
+    }
+    if (box.children[i] !== b) box.insertBefore(b, box.children[i] || null);
+  });
+  for (const [uid, b] of chipEls) if (!list.some((x) => x.uid === uid)) { b.remove(); chipEls.delete(uid); }
+  if (!list.length) box.innerHTML = '<div class="chip" id="chips-empty"><span class="sub">Finding your location…</span></div>';
+}
+
+function renderSheet(list) {
+  const x = list.find((y) => y.uid === selected);
+  $('sheet').hidden = !x;
+  if (!x) return;
+  $('sheet-dot').style.setProperty('--c', x.color);
+  $('sheet-name').textContent = x.self ? `${x.name} (you)` : x.name;
+  $('sheet-sub').textContent = subline(x) + (x.m.ac > 25 && x.st.live ? ` · ±${fmtDist(x.m.ac)}` : '');
+  $('sheet-dir').hidden = x.self;
+  $('sheet-dir').href = `https://www.google.com/maps/dir/?api=1&destination=${x.m.la},${x.m.lo}&travelmode=walking`;
+  $('sheet-center').onclick = () => map.setView([x.m.la, x.m.lo], Math.max(map.getZoom(), 17));
+}
+
+function select(uid) { selected = uid; render(); }
+
+function fitAll() {
+  const pts = [...layers.values()].map((l) => l.marker.getLatLng());
+  if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.25), { maxZoom: 17 });
+  else if (pts.length) map.setView(pts[0], 16);
+}
+
+// ---------- location + publishing ----------
+const trailKey = () => `packmap.trail.${gid}`;
+
+function onPosition(la, lo, ac) {
+  pos = { la: r5(la), lo: r5(lo), ac: Math.round(ac || 0) };
+  banner('gps', null);
+  const last = trail[trail.length - 1];
+  if (pos.ac < 60 && (!last || dist(pos, { la: last[0], lo: last[1] }) > TRAIL_STEP_M)) {
+    trail.push([pos.la, pos.lo, store.now()]);
+    const cutoff = store.now() - Math.max(me.ttl, 15) * 60000;
+    trail = trail.filter((p) => p[2] > cutoff).slice(-TRAIL_MAX);
+    save(trailKey(), trail);
+  }
+  if (firstFix) { firstFix = false; map.setView([pos.la, pos.lo], 16); store.startBots?.(pos); setTimeout(fitAll, 600); }
+  render();
+  schedulePublish();
+}
+
+function schedulePublish() {
+  if (pubTimer) return;
+  pubTimer = setTimeout(() => { pubTimer = null; publish(); }, Math.max(0, PUBLISH_MS - (Date.now() - lastPub)));
+}
+
+function publish() {
+  if (!store || !pos || document.hidden) return;
+  lastPub = Date.now();
+  Promise.resolve(store.write({ n: me.name, c: me.color, la: pos.la, lo: pos.lo, ac: pos.ac, live: true, ttl: me.ttl, tr: trail }))
+    .catch((e) => banner('net', `Can't save location (${e.code || e.message})`));
+}
+
+function startLocation() {
+  if (!navigator.geolocation) return locationFailed({ code: 0 });
+  banner('gps', 'Finding your location…');
+  navigator.geolocation.watchPosition(
+    (p) => onPosition(p.coords.latitude, p.coords.longitude, p.coords.accuracy),
+    locationFailed,
+    { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 },
+  );
+}
+
+let fakeTimer;
+function locationFailed(err) {
+  if (store.demo && !pos && !fakeTimer) {       // demo only: wander around a made-up spot so the app can be tried
+    let la = 37.8087, lo = -122.4098;
+    const tick = () => { la += (Math.random() - .4) * 0.00008; lo += (Math.random() - .5) * 0.00008; onPosition(la, lo, 12); };
+    tick(); fakeTimer = setInterval(tick, 3000);
+    banner('gps', null); banner('fake', 'No location access, so your dot is simulated');
+    return;
+  }
+  if (pos) return;                                // a later timeout after a good fix is harmless
+  banner('gps', err.code === 1
+    ? 'Location is blocked. Allow location for this site in your browser settings, then reload.'
+    : 'Still looking for your location. Try stepping outside or turning on GPS.');
+}
+
+// ---------- screen wake lock ----------
+let wake = null;
+async function syncWake() {
+  try {
+    if (me.wake && !document.hidden && 'wakeLock' in navigator) wake = await navigator.wakeLock.request('screen');
+    else { await wake?.release(); wake = null; }
+  } catch { /* low battery or unsupported */ }
+}
+
+// ---------- UI wiring ----------
+function swatches(box, onPick) {
+  const draw = () => box.replaceChildren(...COLORS.map((c) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = `swatch${c === me.color ? ' on' : ''}`; b.style.setProperty('--c', c);
+    b.setAttribute('aria-label', `Colour ${c}`);
+    b.onclick = () => { me.color = c; draw(); onPick?.(); };
+    return b;
+  }));
+  draw();
+}
+
+const inviteUrl = () => `${location.origin}${location.pathname}#g=${gid}`;
+async function invite() {
+  const url = inviteUrl();
+  try {
+    if (navigator.share) await navigator.share({ title: 'Packmap', text: `Find ${me.name} on Packmap`, url });
+    else { await navigator.clipboard.writeText(url); toast('Link copied'); }
+  } catch (e) { if (e.name !== 'AbortError') prompt('Copy this link and send it to your friends:', url); }
+}
+
+function wireUi() {
+  $('btn-share').onclick = invite;
+  $('btn-fit').onclick = fitAll;
+  $('btn-me').onclick = () => { if (pos) map.setView([pos.la, pos.lo], Math.max(map.getZoom(), 17)); };
+  $('sheet-close').onclick = () => select(null);
+
+  const changed = () => { saveMe(); render(); publish(); };
+  $('btn-settings').onclick = () => {
+    $('set-name').value = me.name; $('set-ttl').value = me.ttl; $('set-wake').checked = me.wake;
+    swatches($('set-swatches'), changed);
+    $('settings').hidden = false;
+  };
+  $('settings-close').onclick = () => { $('settings').hidden = true; };
+  $('settings').onclick = (e) => { if (e.target === $('settings')) $('settings').hidden = true; };
+  $('set-ttl').replaceChildren(...TTLS.map(([v, t]) => new Option(t, v)));
+  $('set-name').onchange = (e) => { me.name = e.target.value.trim().slice(0, 20) || me.name; changed(); };
+  $('set-ttl').onchange = (e) => { me.ttl = Number(e.target.value); changed(); };
+  $('set-wake').onchange = (e) => { me.wake = e.target.checked; saveMe(); syncWake(); };
+  $('btn-leave').onclick = async () => {
+    if (!confirm('Leave this pack? Your dot and trace disappear for everyone.')) return;
+    try { await store.remove(me.id); } catch { /* offline */ }
+    localStorage.removeItem('packmap.group'); localStorage.removeItem(trailKey());
+    location.hash = ''; location.reload();
+  };
+
+  // Home-screen install
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  $('install-hint').textContent = standalone ? '' : ios
+    ? 'For a home-screen icon: open this pack link in Safari, tap Share, then "Add to Home Screen".'
+    : 'For a home-screen icon: open the browser menu (⋮) and tap "Add to Home screen".';
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    $('btn-install').hidden = false; $('install-hint').textContent = '';
+    $('btn-install').onclick = () => { e.prompt(); $('btn-install').hidden = true; };
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) store?.patch({ live: false });
+    else { publish(); render(); }
+    syncWake();
+  });
+  window.addEventListener('pagehide', () => store?.patch({ live: false }));
+  window.addEventListener('hashchange', () => { const g = gidFromHash(); if (g && g !== gid) location.reload(); });
+}
+
+function welcome() {
+  return new Promise((resolve) => {
+    const creating = !gid;
+    $('welcome-msg').textContent = creating
+      ? 'Start a pack, then send the link to your friends so you can all find each other.'
+      : 'You\'ve been invited to a pack. Pick a name so your friends know which dot is you.';
+    $('welcome-go').textContent = creating ? 'Start a pack' : 'Join the pack';
+    $('in-name').value = me.name;
+    swatches($('welcome-swatches'));
+    $('welcome').hidden = false;
+    $('welcome-form').onsubmit = (e) => {
+      e.preventDefault();
+      const name = $('in-name').value.trim().slice(0, 20);
+      if (!name) return;
+      me.name = name; saveMe();
+      $('welcome').hidden = true;
+      resolve(creating);
+    };
+  });
+}
+
+async function main() {
+  initMap();
+  wireUi();
+  let created = false;
+  if (!gid || !me.name) created = await welcome();
+  if (!gid) gid = randId(20);
+  save('packmap.group', gid);
+  history.replaceState(null, '', `#g=${gid}`);
+  trail = load(trailKey(), []);
+
+  try {
+    store = firebaseConfig ? await firebaseStore(gid, me.id) : localStore(gid, me.id);
+  } catch (e) {
+    banner('net', 'Could not reach the server. Check your signal and reload.');
+    return;
+  }
+  if (store.demo) banner('demo', 'Demo mode: not connected yet, friends shown are pretend');
+  for (const id of ['topbar', 'fabs', 'bottom']) $(id).hidden = false;
+
+  store.onMembers((all) => {
+    members = all;
+    const now = store.now();
+    for (const [uid, m] of Object.entries(all)) {          // tidy up people gone for over a day
+      if (uid !== me.id && now - (m?.t || 0) > 86_400_000 && !store.demo) store.remove(uid);
+    }
+    render();
+  });
+  store.onConnection((ok) => {
+    connected = ok;
+    banner('net', ok ? null : 'No connection. Your dot will update when signal returns.');
+    if (ok) publish();
+  });
+
+  startLocation();
+  syncWake();
+  setInterval(() => { if (Date.now() - lastPub > HEARTBEAT_MS) publish(); render(); }, 10_000);
+  if (created) setTimeout(() => toast('Pack started. Tap Invite to share the link.'), 800);
+}
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+main();

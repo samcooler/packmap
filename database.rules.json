@@ -1,0 +1,24 @@
+{
+  "rules": {
+    "groups": {
+      "$gid": {
+        ".read": "$gid.length >= 16",
+        ".write": "$gid.length >= 16",
+        "members": {
+          "$uid": {
+            "n": { ".validate": "newData.isString() && newData.val().length <= 20" },
+            "c": { ".validate": "newData.isString() && newData.val().length <= 7" },
+            "la": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
+            "lo": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },
+            "ac": { ".validate": "newData.isNumber()" },
+            "live": { ".validate": "newData.isBoolean()" },
+            "ttl": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 720" },
+            "t": { ".validate": "newData.isNumber()" },
+            "tr": { ".validate": "newData.hasChildren()" },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    }
+  }
+}
