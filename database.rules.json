@@ -4,6 +4,12 @@
       "$gid": {
         ".read": "$gid.matches(/^[a-z0-9_-]{6,40}$/)",
         ".write": "$gid.matches(/^[a-z0-9_-]{6,40}$/)",
+        "pings": {
+          "$uid": {
+            "t": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
+          }
+        },
         "members": {
           "$uid": {
             "n": { ".validate": "newData.isString() && newData.val().length <= 20" },

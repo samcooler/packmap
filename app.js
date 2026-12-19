@@ -84,6 +84,8 @@ async function firebaseStore(group, uid) {
     write: (rec) => db.set(meRef, { ...rec, t: db.serverTimestamp() }),
     patch: (p) => db.update(meRef, p),
     remove: (id) => Promise.all([db.remove(db.ref(d, `${path}/${id}`)), db.remove(db.ref(d, `groups/${group}/ot/${id}`))]),
+    ping: () => db.set(db.ref(d, `groups/${group}/pings/${uid}`), { t: db.serverTimestamp() }),   // one slot per member
+    onPings: (f) => db.onValue(db.ref(d, `groups/${group}/pings`), (s) => f(s.val() || {})),
     // Screen-off tracking: the OwnTracks app posts straight into groups/<pack>/ot/<member> over Firebase's REST API.
     watchTrack: (id, f) => db.onValue(db.query(db.ref(d, `groups/${group}/ot/${id}`), db.limitToLast(40)), (s) => f(id, Object.values(s.val() || {}))),
     trackUrl: (id) => `${String(firebaseConfig.databaseURL).replace(/\/+$/, '')}/groups/${group}/ot/${id}.json?print=silent`,
@@ -96,6 +98,7 @@ function localStore(group, uid) {
   const read = () => load(key, {});
   let cb = () => {}, bots = {};
   const trackCbs = {};
+  const pingCh = 'BroadcastChannel' in window ? new BroadcastChannel(`${key}.pings`) : null;
   const emit = () => cb({ ...read(), ...bots });
   if (ch) ch.onmessage = emit;
   const put = (all) => { save(key, all); ch?.postMessage(1); emit(); };
@@ -109,6 +112,8 @@ function localStore(group, uid) {
     remove: (id) => { const all = read(); delete all[id]; put(all); },
     watchTrack: (id, f) => { trackCbs[id] = f; },
     trackUrl: () => null,
+    ping: () => { const k = `${key}.pings`, all = load(k, {}); all[uid] = { t: Date.now() }; save(k, all); pingCh?.postMessage(1); },
+    onPings: (f) => { if (pingCh) pingCh.onmessage = () => f(load(`${key}.pings`, {})); },
     // Pretend friends so the map has something to show before Firebase is set up.
     startBots(c) {
       if (Object.keys(bots).length) return;
@@ -145,7 +150,8 @@ let trail = [], lastPub = 0, pubTimer = null;
 const chipEls = new Map(); // uid -> chip button
 const tracks = new Map();   // uid -> screen-off fixes [{ la, lo, ac, t }], oldest first
 const watched = new Set();
-const layers = new Map();   // uid -> { marker, line, circle, key }
+const layers = new Map();
+let lastList = [];           // what render() last drew, for looking up who pinged   // uid -> { marker, line, circle, key }
 
 function initMap() {
   map = L.map('map', { zoomControl: false, attributionControl: true }).setView([20, 0], 2);
@@ -248,6 +254,7 @@ function render() {
     ly.marker.remove(); ly.line.remove(); ly.circle?.remove(); layers.delete(uid);
     if (selected === uid) selected = null;
   }
+  lastList = list;
   renderChips(list);
   renderSheet(list);
   const others = list.filter((x) => !x.self && x.st.fresh).length;
@@ -361,6 +368,66 @@ function locationFailed(err) {
     : 'Still looking for your location. Try stepping outside or turning on GPS.');
 }
 
+// ---------- pings: a chime and a ripple on everyone's map ----------
+let actx = null, lastPing = 0;
+const seenPing = {};
+// Phones only allow sound after a touch, so wake the audio engine on the first one.
+function unlockAudio() {
+  try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch { /* no audio */ }
+}
+for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, unlockAudio, { capture: true, passive: true });
+
+/** Three rising bell tones. The notes depend on who pinged, so each person has their own little tune. */
+function chime(uid) {
+  if (!actx || actx.state !== 'running') return;
+  const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51];   // C major pentatonic, C5 to E6
+  let h = 0; for (const ch of uid) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const a = h % 5, notes = [scale[a], scale[a + 1 + ((h >> 3) % 2)], scale[a + 3]];
+  const t0 = actx.currentTime + 0.03;
+  notes.forEach((f, i) => {
+    const o = actx.createOscillator(), g = actx.createGain(), t = t0 + i * 0.17;
+    o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.4, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+    o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.75);
+  });
+}
+
+function showPing(uid) {
+  const self = uid === me.id, x = lastList.find((y) => y.uid === uid), m = members[uid];
+  if (!x && !m && !self) return;
+  const name = self ? me.name : x?.name || String(m?.n || '?').slice(0, 20);
+  const icon = self ? me.icon : x?.icon || okIcon(m?.i), color = self ? okColor(me.color) : x?.color || okColor(m?.c);
+  chime(uid);
+  navigator.vibrate?.([70, 60, 70, 60, 140]);
+  toast(self ? 'Ping sent to the pack' : `${icon} ${name} pinged`);
+  const ly = layers.get(uid);
+  if (!ly || !map) return;
+  const ripple = L.marker(ly.marker.getLatLng(), {
+    interactive: false, keyboard: false, zIndexOffset: -1000,
+    icon: L.divIcon({ className: 'pin-wrap', iconSize: [0, 0], html: `<div class="ping" style="--c:${color}"><i></i><i></i><i></i></div>` }),
+  }).addTo(map);
+  setTimeout(() => ripple.remove(), 3400);
+}
+
+function onPings(all) {
+  const now = store.now();
+  for (const [uid, p] of Object.entries(all)) {
+    const t = Number(p?.t) || 0;
+    if (t <= (seenPing[uid] || 0)) continue;
+    seenPing[uid] = t;
+    if (uid !== me.id && now - t < 20_000) showPing(uid);     // ignore old pings when opening the app
+  }
+}
+
+function sendPing() {
+  if (!store || Date.now() - lastPing < 4000) return;        // no machine-gunning
+  lastPing = Date.now();
+  showPing(me.id);
+  Promise.resolve().then(() => store.ping()).catch(() => toast('Could not send the ping'));
+}
+
 // ---------- screen wake lock ----------
 let wake = null;
 async function syncWake() {
@@ -423,6 +490,7 @@ async function invite() {
 function wireUi() {
   $('btn-share').onclick = invite;
   $('btn-fit').onclick = fitAll;
+  $('btn-ping').onclick = sendPing;
   $('btn-me').onclick = () => { if (pos) map.setView([pos.la, pos.lo], Math.max(map.getZoom(), 17)); };
   $('sheet-close').onclick = () => select(null);
 
@@ -555,6 +623,7 @@ async function main() {
     if (ok) publish();
   });
 
+  store.onPings(onPings);
   startLocation();
   syncWake();
   setInterval(() => { if (Date.now() - lastPub > HEARTBEAT_MS) publish(); render(); }, 10_000);
