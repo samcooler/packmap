@@ -7,7 +7,8 @@ const TTLS = [[0, 'Disappear right away'], [15, '15 minutes'], [60, '1 hour'], [
 const STALE_MS = 45_000;        // no update for this long = treated as having left
 const BG_FRESH_MS = 180_000;   // a screen-off fix newer than this still counts as "here"
 const PUBLISH_MS = 3_000;       // at most one upload per this interval
-const HEARTBEAT_MS = 15_000;    // upload even when standing still
+const HEARTBEAT_MS = 15_000;
+const FULL_SEND_MS = 60_000;    // the whole record (name, icon, trace) goes at most this often; in between, position only    // upload even when standing still
 const TRAIL_STEP_M = 10;        // add a trace point after moving this far
 const TRAIL_MAX = 250;
 const FIREBASE_V = '10.14.1';
@@ -88,6 +89,7 @@ async function firebaseStore(group, uid) {
     }),
     write: (rec) => db.set(meRef, { ...rec, t: db.serverTimestamp() }),
     patch: (p) => db.update(meRef, p),
+    move: (p) => db.update(meRef, { ...p, t: db.serverTimestamp() }),   // position only: a tiny message
     remove: (id) => Promise.all([db.remove(db.ref(d, `${path}/${id}`)), db.remove(db.ref(d, `groups/${group}/ot/${id}`)), db.remove(db.ref(d, `groups/${group}/pings/${id}`))]),
     whoami: () => whoami,
     // Pack-wide settings; the rules only accept these from an owner. Owners are written one path each so none is overwritten.
@@ -124,6 +126,7 @@ function localStore(group, uid) {
     onConnection: (f) => f(true),
     write: (rec) => { const all = read(); all[uid] = { ...rec, t: Date.now() }; put(all); },
     patch: (p) => { const all = read(); if (all[uid]) { Object.assign(all[uid], p); put(all); } },
+    move(p) { this.patch({ ...p, t: Date.now() }); },
     remove: (id) => { const all = read(); delete all[id]; put(all); },
     watchTrack: (id, f) => { trackCbs[id] = f; },
     trackUrl: () => null,
@@ -164,7 +167,7 @@ function localStore(group, uid) {
 
 // ---------- map ----------
 let map, store, pos = null, members = {}, selected = null, connected = true, firstFix = true;
-let trail = [], lastPub = 0, pubTimer = null;
+let trail = [], lastPub = 0, pubTimer = null, fullDue = true, lastFull = 0, lastSent = null;
 const chipEls = new Map(); // uid -> chip button
 const tracks = new Map();   // uid -> screen-off fixes [{ la, lo, ac, t }], oldest first
 const watched = new Set();
@@ -383,11 +386,23 @@ function schedulePublish() {
   pubTimer = setTimeout(() => { pubTimer = null; publish(); }, Math.max(0, PUBLISH_MS - (Date.now() - lastPub)));
 }
 
-function publish() {
+/**
+ * Upload where we are. To keep data use low for the whole pack, most uploads carry only the position;
+ * the full record with the trace goes once a minute or when something about us changed (full = true).
+ */
+function publish(full = false) {
+  if (full) fullDue = true;
   if (!store || !pos || document.hidden) return;
-  lastPub = Date.now();
-  Promise.resolve(store.write({ n: me.name, i: me.icon, c: me.color, ...(myAuth ? { au: myAuth } : {}), la: pos.la, lo: pos.lo, ac: pos.ac, live: true, ttl: me.ttl, tr: trail }))
-    .catch((e) => banner('net', `Can't save location (${e.code || e.message})`));
+  const now = Date.now();
+  if (!fullDue && lastSent && dist(pos, lastSent) < 3 && now - lastPub < HEARTBEAT_MS) return;   // standing still
+  lastPub = now; lastSent = pos;
+  const head = { la: pos.la, lo: pos.lo, ac: pos.ac, live: true };
+  const sendFull = fullDue || now - lastFull > FULL_SEND_MS;
+  if (sendFull) { fullDue = false; lastFull = now; }
+  Promise.resolve(sendFull
+    ? store.write({ n: me.name, i: me.icon, c: me.color, ...(myAuth ? { au: myAuth } : {}), ...head, ttl: me.ttl, tr: trail })
+    : store.move(head))
+    .then(() => banner('net', null), (e) => { fullDue = true; banner('net', `Can't save location (${e.code || e.message})`); });
 }
 
 function startLocation() {
@@ -402,7 +417,8 @@ function startLocation() {
 
 let fakeTimer;
 function locationFailed(err) {
-  if (store.demo && !pos && !fakeTimer) {       // demo only: wander around a made-up spot so the app can be tried
+  // Demo mode, or ?fake in the address (for testing on a computer): wander around a made-up spot.
+  if ((store.demo || new URLSearchParams(location.search).has('fake')) && !pos && !fakeTimer) {
     let la = 37.8087, lo = -122.4098;
     const tick = () => { la += (Math.random() - .4) * 0.00008; lo += (Math.random() - .5) * 0.00008; onPosition(la, lo, 12); };
     tick(); fakeTimer = setInterval(tick, 3000);
@@ -564,7 +580,7 @@ function wireUi() {
   $('btn-me').onclick = () => { if (pos) map.setView([pos.la, pos.lo], Math.max(map.getZoom(), 17)); };
   $('sheet-close').onclick = () => select(null);
 
-  const changed = () => { saveMe(); render(); publish(); };
+  const changed = () => { saveMe(); render(); publish(true); };
   $('btn-settings').onclick = () => {
     $('set-name').value = me.name; $('set-ttl').value = me.ttl; $('set-wake').checked = me.wake; refreshOwnerUi();
     pickers('set', changed);
@@ -614,7 +630,7 @@ function wireUi() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) store?.patch({ live: false });
-    else { publish(); render(); }
+    else { publish(true); render(); }
     syncWake();
   });
   window.addEventListener('pagehide', () => store?.patch({ live: false }));
@@ -707,12 +723,12 @@ async function main() {
   store.onConnection((ok) => {
     connected = ok;
     banner('net', ok ? null : 'No connection. Your dot will update when signal returns.');
-    if (ok) publish();
+    if (ok) publish(true);
   });
 
   if (newPackSound) save(createdKey(), { sound: newPackSound });        // remember that this device started the pack
   store.onMeta((m) => { packMeta = m || {}; setPackSound(packMeta.sound); maybeClaim(); refreshOwnerUi(); render(); });
-  store.whoami().then((a) => { myAuth = a; maybeClaim(); refreshOwnerUi(); publish(); render(); });
+  store.whoami().then((a) => { myAuth = a; maybeClaim(); refreshOwnerUi(); publish(true); render(); });
   store.onPings(onPings);
   startLocation();
   syncWake();
