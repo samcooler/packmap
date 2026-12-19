@@ -587,6 +587,12 @@ function wireUi() {
   $('btn-track').onclick = openTrack;
   $('track-close').onclick = () => { $('track').hidden = true; };
   $('track').onclick = (e) => { if (e.target === $('track')) $('track').hidden = true; };
+  // Back to the start screen to make another pack. The current one is left as it is, and its link still works.
+  $('btn-new').onclick = () => {
+    try { store?.patch({ live: false }); } catch { /* offline */ }
+    localStorage.removeItem('packmap.group');
+    history.replaceState(null, '', location.pathname); location.reload();
+  };
   $('btn-leave').onclick = async () => {
     if (!confirm('Leave this pack? Your icon and trace disappear for everyone. If you set up OwnTracks, switch it to Quiet too.')) return;
     try { await store.remove(me.id); } catch { /* offline */ }

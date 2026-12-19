@@ -64,13 +64,6 @@
     <label>Your name
       <input id="in-name" maxlength="20" autocomplete="nickname" required placeholder="e.g. Sam">
     </label>
-    <div class="label">Your icon</div>
-    <div class="pick-row">
-      <span class="av lg" id="welcome-preview"><span></span></span>
-      <div class="icons" id="welcome-icons"></div>
-    </div>
-    <div class="label">Ring colour <span class="small">(last one: any colour)</span></div>
-    <div class="swatches" id="welcome-swatches"></div>
     <div id="code-row" hidden>
       <label>Pack code <span class="small">(optional)</span>
         <input id="in-code" maxlength="40" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="blank = private random code">
@@ -81,6 +74,13 @@
         <select id="in-sound"></select>
       </label>
     </div>
+    <div class="label">Your icon</div>
+    <div class="pick-row">
+      <span class="av lg" id="welcome-preview"><span></span></span>
+      <div class="icons" id="welcome-icons"></div>
+    </div>
+    <div class="label">Ring colour <span class="small">(last one: any colour)</span></div>
+    <div class="swatches" id="welcome-swatches"></div>
     <button class="action primary big" id="welcome-go" type="submit">Join</button>
     <p class="dim small">Your location is shared with this pack only while Packmap is open on your screen.</p>
   </form>
@@ -111,6 +111,7 @@
     <button class="action" id="btn-track">Keep sharing with screen off…</button>
     <button class="action" id="btn-install" hidden>Add to home screen</button>
     <p class="dim small" id="install-hint"></p>
+    <button class="action" id="btn-new">Start a new pack…</button>
     <button class="action danger" id="btn-leave">Leave this pack</button>
   </div>
 </div>
