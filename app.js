@@ -4,6 +4,7 @@ const COLORS = ['#ff5d5d', '#ffa53d', '#ffe14d', '#6be675', '#3dd6d0', '#5aa2ff'
 const ICONS = ['🐺', '🦊', '🐻', '🐼', '🐯', '🦁', '🐸', '🐙', '🦉', '🦇', '🦄', '🐝', '🦋', '🐢', '🐬', '🦖', '🐧', '🦩', '👽', '🤖', '👻', '💀', '🎃', '🍄', '🌵', '🌈', '🔥', '⚡', '⭐', '🌙', '💎', '🍕', '🎈', '🎧', '🚀'];
 const TTLS = [[0, 'Disappear right away'], [15, '15 minutes'], [60, '1 hour'], [240, '4 hours'], [720, '12 hours']];
 const STALE_MS = 45_000;        // no update for this long = treated as having left
+const BG_FRESH_MS = 180_000;   // a screen-off fix newer than this still counts as "here"
 const PUBLISH_MS = 3_000;       // at most one upload per this interval
 const HEARTBEAT_MS = 15_000;    // upload even when standing still
 const TRAIL_STEP_M = 10;        // add a trace point after moving this far
@@ -80,7 +81,10 @@ async function firebaseStore(group, uid) {
     }),
     write: (rec) => db.set(meRef, { ...rec, t: db.serverTimestamp() }),
     patch: (p) => db.update(meRef, p),
-    remove: (id) => db.remove(db.ref(d, `${path}/${id}`)),
+    remove: (id) => Promise.all([db.remove(db.ref(d, `${path}/${id}`)), db.remove(db.ref(d, `groups/${group}/ot/${id}`))]),
+    // Screen-off tracking: the OwnTracks app posts straight into groups/<pack>/ot/<member> over Firebase's REST API.
+    watchTrack: (id, f) => db.onValue(db.query(db.ref(d, `groups/${group}/ot/${id}`), db.limitToLast(40)), (s) => f(id, Object.values(s.val() || {}))),
+    trackUrl: (id) => `${String(firebaseConfig.databaseURL).replace(/\/+$/, '')}/groups/${group}/ot/${id}.json?print=silent`,
   };
 }
 
@@ -89,6 +93,7 @@ function localStore(group, uid) {
   const ch = 'BroadcastChannel' in window ? new BroadcastChannel(key) : null;
   const read = () => load(key, {});
   let cb = () => {}, bots = {};
+  const trackCbs = {};
   const emit = () => cb({ ...read(), ...bots });
   if (ch) ch.onmessage = emit;
   const put = (all) => { save(key, all); ch?.postMessage(1); emit(); };
@@ -100,6 +105,8 @@ function localStore(group, uid) {
     write: (rec) => { const all = read(); all[uid] = { ...rec, t: Date.now() }; put(all); },
     patch: (p) => { const all = read(); if (all[uid]) { Object.assign(all[uid], p); put(all); } },
     remove: (id) => { const all = read(); delete all[id]; put(all); },
+    watchTrack: (id, f) => { trackCbs[id] = f; },
+    trackUrl: () => null,
     // Pretend friends so the map has something to show before Firebase is set up.
     startBots(c) {
       if (Object.keys(bots).length) return;
@@ -113,7 +120,12 @@ function localStore(group, uid) {
       mk('bot1', 'Juno (demo)', '🦊', '#ff7ad1', 0.003, 0.002, true, 0);
       mk('bot2', 'Kai (demo)', '🦉', '#6be675', -0.002, 0.004, true, 0);
       mk('bot3', 'Rio (demo)', '👻', '#ffa53d', 0.001, -0.005, false, 12);
+      mk('bot4', 'Mika (demo)', '🦖', '#5aa2ff', -0.004, -0.003, false, 25);   // phone in pocket, tracked by OwnTracks
+      const pocket = [], p4 = { lat: bots.bot4.la, lon: bots.bot4.lo };
       setInterval(() => {
+        p4.lat += (Math.random() - .3) * 0.00015; p4.lon += (Math.random() - .3) * 0.00015;
+        pocket.push({ _type: 'location', lat: p4.lat, lon: p4.lon, acc: 14, tst: Math.floor(Date.now() / 1000) });
+        trackCbs.bot4?.('bot4', pocket.slice(-40));
         for (const b of [bots.bot1, bots.bot2]) {
           b.la = r5(b.la + (Math.random() - .45) * 0.00012); b.lo = r5(b.lo + (Math.random() - .5) * 0.00012);
           b.t = Date.now(); b.tr.push([b.la, b.lo, b.t]);
@@ -129,6 +141,8 @@ function localStore(group, uid) {
 let map, store, pos = null, members = {}, selected = null, connected = true, firstFix = true;
 let trail = [], lastPub = 0, pubTimer = null;
 const chipEls = new Map(); // uid -> chip button
+const tracks = new Map();   // uid -> screen-off fixes [{ la, lo, ac, t }], oldest first
+const watched = new Set();
 const layers = new Map();   // uid -> { marker, line, circle, key }
 
 function initMap() {
@@ -144,11 +158,32 @@ function initMap() {
 
 /** What everyone should see for a member right now: live, away (with age), or hidden. */
 function statusOf(uid, m, now) {
-  if (uid === me.id) return { live: true, age: 0 };
+  if (uid === me.id) return { live: true, fresh: true, age: 0 };
   const age = Math.max(0, now - (m.t || 0));
-  if (m.live && age < STALE_MS) return { live: true, age };
-  if (age > (m.ttl || 0) * 60000) return null;
-  return { live: false, age };
+  if (m.live && !m.bg && age < STALE_MS) return { live: true, fresh: true, age };
+  if (age > keepMin(m) * 60000) return null;
+  return { live: false, bg: !!m.bg, fresh: !!m.bg && age < BG_FRESH_MS, age };
+}
+const keepMin = (m) => (m.bg ? Math.max(m.ttl || 0, 15) : (m.ttl || 0));
+
+/** Fixes that arrived from OwnTracks while a member's screen was off. */
+function onTrack(uid, raw) {
+  tracks.set(uid, raw
+    .filter((p) => p && p._type === 'location' && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 && p.tst > 0)
+    .map((p) => ({ la: r5(p.lat), lo: r5(p.lon), ac: Math.round(Number(p.acc) || 0), t: p.tst * 1000 }))
+    .sort((a, b) => a.t - b.t));
+  render();
+}
+
+/** Fold screen-off fixes into a member: they extend the trace, and move the icon if newer than the app's own report. */
+function withTrack(uid, m, now) {
+  const pts = tracks.get(uid);
+  if (!pts?.length) return m;
+  const tr = [...(Array.isArray(m.tr) ? m.tr : []).filter(Array.isArray), ...pts.map((p) => [p.la, p.lo, p.t])].sort((a, b) => a[2] - b[2]);
+  const last = pts[pts.length - 1];
+  const appOpen = uid === me.id || (m.live && now - (m.t || 0) < STALE_MS);
+  if (appOpen || last.t <= (m.t || 0)) return { ...m, tr };
+  return { ...m, la: last.la, lo: last.lo, ac: last.ac, t: last.t, tr, bg: true };
 }
 
 function everyone() {
@@ -161,8 +196,9 @@ function everyone() {
 function render() {
   if (!map || !store) return;
   const now = store.now(), all = everyone(), seen = new Set(), list = [];
-  for (const [uid, m] of Object.entries(all)) {
-    if (typeof m?.la !== 'number' || typeof m?.lo !== 'number') continue;
+  for (const [uid, m0] of Object.entries(all)) {
+    if (typeof m0?.la !== 'number' || typeof m0?.lo !== 'number') continue;
+    const m = withTrack(uid, m0, now);
     const st = statusOf(uid, m, now);
     if (!st) continue;
     seen.add(uid);
@@ -180,21 +216,21 @@ function render() {
       ly.marker.on('click', (e) => { L.DomEvent.stopPropagation(e); select(uid); });
       layers.set(uid, ly);
     }
-    const key = [name, icon, color, ago, self, selected === uid].join('|');
+    const key = [name, icon, color, ago, self, st.fresh, selected === uid].join('|');
     if (key !== ly.key) {
       ly.key = key;
-      const cls = `pin${st.live ? '' : ' away'}${self ? ' self' : ''}${selected === uid ? ' sel' : ''}`;
+      const cls = `pin${st.fresh ? '' : ' away'}${self ? ' self' : ''}${selected === uid ? ' sel' : ''}`;
       ly.marker.setIcon(L.divIcon({
         className: 'pin-wrap', iconSize: [0, 0],
         html: `<div class="${cls}" style="--c:${color}"><span class="av"><span>${icon}</span></span><span class="lbl">${esc(self ? 'You' : name)}${ago ? ` · ${esc(ago)}` : ''}</span></div>`,
       }));
-      ly.marker.setZIndexOffset(self ? 1000 : st.live ? 500 : 0);
-      ly.line.setStyle({ color, opacity: st.live ? .75 : .5 });
+      ly.marker.setZIndexOffset(self ? 1000 : st.fresh ? 500 : 0);
+      ly.line.setStyle({ color, opacity: st.fresh ? .75 : .5 });
     }
     ly.marker.setLatLng([m.la, m.lo]);
 
     // Trace: only the part newer than the member's chosen duration.
-    const keep = (m.ttl || 0) * 60000;
+    const keep = keepMin(m) * 60000;
     const pts = (Array.isArray(m.tr) ? m.tr : []).filter((p) => Array.isArray(p) && now - p[2] < keep).map((p) => [p[0], p[1]]);
     pts.push([m.la, m.lo]);
     ly.line.setLatLngs(pts.length > 1 ? pts : []);
@@ -212,18 +248,18 @@ function render() {
   }
   renderChips(list);
   renderSheet(list);
-  const others = list.filter((x) => !x.self && x.st.live).length;
+  const others = list.filter((x) => !x.self && x.st.fresh).length;
   $('title').textContent = `Packmap · ${others + (pos ? 1 : 0)} here`;
 }
 
 function subline(x) {
-  const parts = [x.st.live ? (x.self ? 'sharing now' : 'here now') : `left ${x.ago}`];
+  const parts = [x.st.live ? (x.self ? 'sharing now' : 'here now') : x.st.bg ? `screen off · ${x.ago}` : `left ${x.ago}`];
   if (!x.self && pos) parts.push(fmtDist(dist(pos, x.m)));
   return parts.join(' · ');
 }
 
 function renderChips(list) {
-  list.sort((a, b) => (b.self - a.self) || (b.st.live - a.st.live) || a.name.localeCompare(b.name));
+  list.sort((a, b) => (b.self - a.self) || (b.st.fresh - a.st.fresh) || a.name.localeCompare(b.name));
   // Update chips in place: rebuilding them on every refresh would swallow taps on a phone.
   const box = $('chips');
   $('chips-empty')?.remove();
@@ -234,10 +270,10 @@ function renderChips(list) {
       b.onclick = () => { const l = layers.get(x.uid); select(x.uid); if (l) map.setView(l.marker.getLatLng(), Math.max(map.getZoom(), 16)); };
       chipEls.set(x.uid, b);
     }
-    const key = [x.name, x.icon, x.color, x.self, x.st.live, selected === x.uid, subline(x)].join('|');
+    const key = [x.name, x.icon, x.color, x.self, x.st.fresh, selected === x.uid, subline(x)].join('|');
     if (b.dataset.key !== key) {
       b.dataset.key = key;
-      b.className = `chip${x.st.live ? '' : ' away'}${selected === x.uid ? ' sel' : ''}`;
+      b.className = `chip${x.st.fresh ? '' : ' away'}${selected === x.uid ? ' sel' : ''}`;
       b.style.setProperty('--c', x.color);
       b.innerHTML = `<span class="av sm"><span>${x.icon}</span></span><span><div class="nm">${esc(x.self ? `${x.name} (you)` : x.name)}</div><div class="sub">${esc(subline(x))}</div></span>`;
     }
@@ -252,7 +288,7 @@ function renderSheet(list) {
   $('sheet').hidden = !x;
   if (!x) return;
   $('sheet-dot').style.setProperty('--c', x.color); $('sheet-dot').firstChild.textContent = x.icon;
-  $('sheet-dot').classList.toggle('gone', !x.st.live);
+  $('sheet-dot').classList.toggle('gone', !x.st.fresh);
   $('sheet-name').textContent = x.self ? `${x.name} (you)` : x.name;
   $('sheet-sub').textContent = subline(x) + (x.m.ac > 25 && x.st.live ? ` · ±${fmtDist(x.m.ac)}` : '');
   $('sheet-dir').hidden = x.self;
@@ -400,8 +436,11 @@ function wireUi() {
   $('set-name').onchange = (e) => { me.name = e.target.value.trim().slice(0, 20) || me.name; changed(); };
   $('set-ttl').onchange = (e) => { me.ttl = Number(e.target.value); changed(); };
   $('set-wake').onchange = (e) => { me.wake = e.target.checked; saveMe(); syncWake(); };
+  $('btn-track').onclick = openTrack;
+  $('track-close').onclick = () => { $('track').hidden = true; };
+  $('track').onclick = (e) => { if (e.target === $('track')) $('track').hidden = true; };
   $('btn-leave').onclick = async () => {
-    if (!confirm('Leave this pack? Your icon and trace disappear for everyone.')) return;
+    if (!confirm('Leave this pack? Your icon and trace disappear for everyone. If you set up OwnTracks, switch it to Quiet too.')) return;
     try { await store.remove(me.id); } catch { /* offline */ }
     localStorage.removeItem('packmap.group'); localStorage.removeItem(trailKey());
     location.hash = ''; location.reload();
@@ -426,6 +465,24 @@ function wireUi() {
   });
   window.addEventListener('pagehide', () => store?.patch({ live: false }));
   window.addEventListener('hashchange', () => { const g = gidFromHash(); if (g && g !== gid) location.reload(); });
+}
+
+/** Screen-off tracking setup: a one-tap link that points the OwnTracks app at this member's slot in the pack. */
+function openTrack() {
+  const url = store.trackUrl?.(me.id);
+  $('track-off').hidden = !!url; $('track-steps').hidden = !url;
+  if (url) {
+    const cfg = {
+      _type: 'configuration', mode: 3, url, auth: false, monitoring: 2,          // HTTP mode, "move" monitoring
+      deviceId: 'packmap', tid: (me.name.replace(/[^a-z0-9]/gi, '').slice(0, 2) || 'pm').toLowerCase(),
+      locatorInterval: 30, locatorDisplacement: 25, moveModeLocatorInterval: 15,
+      ignoreInaccurateLocations: 150, extendedData: false,
+    };
+    $('track-link').href = `owntracks:///config?inline=${encodeURIComponent(btoa(JSON.stringify(cfg)))}`;
+  }
+  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua), android = /Android/.test(ua);
+  $('track-ios').hidden = android; $('track-android').hidden = ios;
+  $('settings').hidden = true; $('track').hidden = false;
 }
 
 function welcome() {
@@ -468,10 +525,13 @@ async function main() {
   if (store.demo) banner('demo', 'Demo mode: not connected yet, friends shown are pretend');
   for (const id of ['topbar', 'fabs', 'bottom']) $(id).hidden = false;
 
+  const watch = (uid) => { if (!watched.has(uid)) { watched.add(uid); store.watchTrack(uid, onTrack); } };
+  watch(me.id);
   store.onMembers((all) => {
     members = all;
     const now = store.now();
     for (const [uid, m] of Object.entries(all)) {          // tidy up people gone for over a day
+      watch(uid);
       if (uid !== me.id && now - (m?.t || 0) > 86_400_000 && !store.demo) store.remove(uid);
     }
     render();

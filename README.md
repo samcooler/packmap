@@ -23,19 +23,48 @@ Phones only give location to `https://` pages, so it has to be hosted to work fo
 2. **Build → Realtime Database → Create database.** Pick a region near the event; start in locked mode.
 3. **Project settings → Your apps → Web (`</>`)**. Register an app and copy the `firebaseConfig`
    values into `config.js` (replace the `null`). Make sure `databaseURL` is included.
-4. Install the tool and deploy the site and the database rules:
+4. Deploy the site and the database rules (run in this folder, one at a time):
 
    ```bash
-   npm install -g firebase-tools
-   firebase login
-   firebase use --add
-   firebase deploy
+   npx firebase-tools login
+   ```
+
+   ```bash
+   npx firebase-tools use --add
+   ```
+
+   ```bash
+   npx firebase-tools deploy
    ```
 
 5. Open the `https://<project>.web.app` address it prints, start a pack, tap **Invite**.
 
 To use your own domain, add it under **Hosting → Add custom domain** and create the DNS
 records it shows at your domain provider.
+
+## Check before the event
+
+Do these on real phones, ideally one iPhone and one Android, outdoors:
+
+1. Open the pack link on both. Each should see the other's icon move within a few seconds.
+2. Lock one phone. On the other, its icon should turn dashed with "left ... ago" within a minute.
+3. Tap a friend, then **Directions**. Google Maps should open with a walking route.
+4. Add to home screen from the pack link, open the icon, and confirm it lands in the same pack.
+5. Screen-off sharing (below): set it up on one phone, lock it, walk a block, and confirm the icon
+   keeps moving on the other phone with "screen off".
+
+## Sharing with the screen off (optional, per person)
+
+A web page cannot read location with the screen off. For that, a friend can install the free
+[OwnTracks](https://owntracks.org) app and connect it from **Settings → Keep sharing with screen off**.
+The button configures OwnTracks to post its location straight into that person's slot in the pack
+(`groups/<pack>/ot/<member>` via Firebase's REST API), so no extra server is needed.
+
+- OwnTracks must be allowed location **Always** and be in **Move** mode.
+- It keeps sharing until it is set to **Quiet** or removed, even when Packmap is closed.
+- Not yet tried on real phones. If the one-tap link does not import, the same settings can be typed
+  into OwnTracks by hand: mode **HTTP**, and the URL
+  `https://<databaseURL>/groups/<pack code>/ot/<member id>.json?print=silent`.
 
 ## How it works
 
@@ -50,6 +79,6 @@ The pack code in the link (`#g=...`) is the only key. Anyone with the link can s
 ## Limits
 
 - Location only updates while Packmap is open on screen. Browsers do not allow web pages
-  to track with the screen off.
+  to track with the screen off; see "Sharing with the screen off" for the workaround.
 - On iPhone, a home-screen icon keeps its own storage: add it from the pack link in Safari,
   and you will be asked for your name once more the first time you open the icon.

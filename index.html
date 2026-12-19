@@ -90,9 +90,31 @@
       <select id="set-ttl"></select>
     </label>
     <label class="check"><input type="checkbox" id="set-wake"> Keep screen on while open</label>
+    <button class="action" id="btn-track">Keep sharing with screen off…</button>
     <button class="action" id="btn-install" hidden>Add to home screen</button>
     <p class="dim small" id="install-hint"></p>
     <button class="action danger" id="btn-leave">Leave this pack</button>
+  </div>
+</div>
+
+<!-- Screen-off tracking setup -->
+<div class="overlay" id="track" hidden>
+  <div class="card">
+    <div class="sheet-head"><h2 class="grow">Share with screen off</h2><button class="x" id="track-close" aria-label="Close">✕</button></div>
+    <p class="dim">Packmap can only see your location while it is open. The free OwnTracks app can keep sending it while your phone is in your pocket.</p>
+    <p class="dim" id="track-off">This works once Packmap is online. It is not available in demo mode.</p>
+    <ol id="track-steps">
+      <li>Install OwnTracks:
+        <a id="track-ios" href="https://apps.apple.com/app/owntracks/id692424691" target="_blank" rel="noopener">iPhone</a>
+        <a id="track-android" href="https://play.google.com/store/apps/details?id=org.owntracks.android" target="_blank" rel="noopener">Android</a>
+      </li>
+      <li>Open it once and allow location <b>Always</b> (Android: also allow notifications).</li>
+      <li>Come back here and tap:
+        <a class="action primary" id="track-link">Connect OwnTracks to this pack</a>
+      </li>
+      <li>In OwnTracks, check the mode is <b>Move</b>.</li>
+    </ol>
+    <p class="dim small">While OwnTracks is in Move mode, this pack sees your location even when Packmap is closed. To stop, set OwnTracks to <b>Quiet</b> or delete it. Move mode uses more battery.</p>
   </div>
 </div>
 
