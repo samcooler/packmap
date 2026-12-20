@@ -2,7 +2,7 @@ import { firebaseConfig } from './config.js';
 
 const COLORS = ['#ff5d5d', '#ffa53d', '#ffe14d', '#6be675', '#3dd6d0', '#5aa2ff', '#b18cff', '#ff7ad1'];
 // Painted animal characters: name -> how long its stand-up / take-off clip runs, in ms. Stored as "@name".
-const ANIMALS = { wolf: 1000 };
+const ANIMALS = { wolf: 1000, dog: 1000, cat: 1000, raccoon: 1000, possum: 1000, moth: 900, pigeon: 1200, crow: 1000, otter: 900, snail: 1100 };
 const EMOJI = ['🐺', '🦊', '🐻', '🐼', '🐯', '🦁', '🐸', '🐙', '🦉', '🦇', '🦄', '🐝', '🦋', '🐢', '🐬', '🦖', '🐧', '🦩', '👽', '🤖', '👻', '💀', '🎃', '🍄', '🌵', '🌈', '🔥', '⚡', '⭐', '🌙', '💎', '🍕', '🎈', '🎧', '🚀'];
 const ICONS = [...Object.keys(ANIMALS).map((a) => `@${a}`), ...EMOJI];
 const SOUNDS = [['chime', 'Chime'], ['howl', 'Wolf howl']];   // ping sounds a pack can use

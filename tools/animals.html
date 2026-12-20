@@ -13,8 +13,9 @@
 </style>
 <body>
 <script type="module">
-  // Preview of the animal characters: add names to ?a=wolf,dog (default: wolf)
-  const names = (new URLSearchParams(location.search).get('a') || 'wolf').split(',');
+  // Preview of the animal characters: all ten, or pick some with ?a=wolf,dog
+  const RISE = { wolf: 1000, dog: 1000, cat: 1000, raccoon: 1000, possum: 1000, moth: 900, pigeon: 1200, crow: 1000, otter: 900, snail: 1100 };
+  const names = (new URLSearchParams(location.search).get('a') || Object.keys(RISE).join(',')).split(',');
   // Shows the rendered animation files the app plays (animals/NAME-walk.webp and friends).
   for (const n of names) {
     const img = (k) => `<img class="an" src="../animals/${n}-${k}.webp?${Date.now()}" alt="">`;
@@ -31,8 +32,8 @@
   // The transition cell plays the files in the order the app would: sitting, standing up, walking, sitting down.
   // Each file is fetched once; every play gets a fresh address (so a play-once move restarts) and is decoded
   // before it is shown (so there is never an empty frame between two animations).
-  const steps = [['sit', 3000], ['rise', 1000], ['walk', 3900], ['settle', 1000]];
-  for (const el of document.querySelectorAll('img.seq')) {
+  document.querySelectorAll('img.seq').forEach(async (el) => {
+    const ms = RISE[el.dataset.n] || 1000, steps = [['sit', 3000], ['rise', ms], ['walk', 3900], ['settle', ms]];
     const blobs = {};
     for (const [k] of steps) blobs[k] = await (await fetch(`../animals/${el.dataset.n}-${k}.webp`, { cache: 'no-cache' })).blob();
     let i = 0, old = null;
@@ -43,5 +44,5 @@
       setTimeout(next, ms);
     };
     next();
-  }
+  });
 </script>
