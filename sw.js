@@ -3,6 +3,7 @@
 const SHELL = 'packmap-shell-v1';
 const LIBS = 'packmap-libs-v1';
 const TILES = 'packmap-tiles-v1';
+const ART = 'packmap-animals-v1';   // the animal pictures are big and never change: bump this name if they are redrawn
 const TILE_LIMIT = 1500;
 const NET_WAIT_MS = 3500;   // on a weak signal, open from the cache after this long rather than waiting for the network
 
@@ -12,7 +13,7 @@ self.addEventListener('install', (e) => {
 // Drop caches from older versions of this file, so they do not use up the phone's storage.
 self.addEventListener('activate', (e) => e.waitUntil(
   caches.keys()
-    .then((names) => Promise.all(names.filter((n) => n.startsWith('packmap-') && ![SHELL, LIBS, TILES].includes(n)).map((n) => caches.delete(n))))
+    .then((names) => Promise.all(names.filter((n) => n.startsWith('packmap-') && ![SHELL, LIBS, TILES, ART].includes(n)).map((n) => caches.delete(n))))
     .then(() => self.clients.claim()),
 ));
 
@@ -62,7 +63,8 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin === self.location.origin) e.respondWith(networkFirst(e));
+  if (url.origin === self.location.origin && url.pathname.startsWith('/animals/')) e.respondWith(cacheFirst(e, ART));
+  else if (url.origin === self.location.origin) e.respondWith(networkFirst(e));
   else if (url.hostname === 'tile.openstreetmap.org' || url.hostname === 'tiles.openfreemap.org') e.respondWith(cacheFirst(e, TILES, TILE_LIMIT));
   else if (url.hostname === 'unpkg.com' || (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/'))) e.respondWith(cacheFirst(e, LIBS));
   // Everything else (the live Firebase connection) goes straight to the network.

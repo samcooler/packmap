@@ -1,7 +1,10 @@
 import { firebaseConfig } from './config.js';
 
 const COLORS = ['#ff5d5d', '#ffa53d', '#ffe14d', '#6be675', '#3dd6d0', '#5aa2ff', '#b18cff', '#ff7ad1'];
-const ICONS = ['🐺', '🦊', '🐻', '🐼', '🐯', '🦁', '🐸', '🐙', '🦉', '🦇', '🦄', '🐝', '🦋', '🐢', '🐬', '🦖', '🐧', '🦩', '👽', '🤖', '👻', '💀', '🎃', '🍄', '🌵', '🌈', '🔥', '⚡', '⭐', '🌙', '💎', '🍕', '🎈', '🎧', '🚀'];
+// Painted animal characters: name -> how long its stand-up / take-off clip runs, in ms. Stored as "@name".
+const ANIMALS = { wolf: 1000 };
+const EMOJI = ['🐺', '🦊', '🐻', '🐼', '🐯', '🦁', '🐸', '🐙', '🦉', '🦇', '🦄', '🐝', '🦋', '🐢', '🐬', '🦖', '🐧', '🦩', '👽', '🤖', '👻', '💀', '🎃', '🍄', '🌵', '🌈', '🔥', '⚡', '⭐', '🌙', '💎', '🍕', '🎈', '🎧', '🚀'];
+const ICONS = [...Object.keys(ANIMALS).map((a) => `@${a}`), ...EMOJI];
 const SOUNDS = [['chime', 'Chime'], ['howl', 'Wolf howl']];   // ping sounds a pack can use
 const MARK_COOLDOWN_MS = 20 * 60_000;   // one pin per person per this long
 const UNDO_MS = 20_000;                 // how long the Undo button stays after dropping a star
@@ -43,7 +46,38 @@ const MAPLIBRE = 'https://unpkg.com/maplibre-gl@4.7.1/dist';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const okColor = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#ffffff');
-const okIcon = (i) => (ICONS.includes(i) ? i : ICONS[0]);   // only known icons are ever drawn
+const okIcon = (i) => (ICONS.includes(i) ? i : EMOJI[0]);   // only known icons are ever drawn
+const animalOf = (i) => (i[0] === '@' ? i.slice(1) : null);
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+// What to draw for an icon. clip: 'walk' or 'sit' (moving pictures), or 'still'.
+const iconHtml = (i, clip = 'still') => {
+  const a = animalOf(i);
+  return a ? `<img class="an" src="animals/${a}-${calm.matches ? 'still' : clip}.webp" alt="" draggable="false">` : i;
+};
+const iconText = (i) => (animalOf(i) ? '🐾' : i);              // for plain-text places such as toasts
+const clipFor = (state, fresh) => (!fresh || state === 'off' ? 'still' : state === 'moving' ? 'walk' : 'sit');
+function setIconEl(el, icon, clip = 'still') {                // redraw only on change, so a moving picture is not restarted
+  const key = `${icon}|${clip}`;
+  if (el.dataset.icon !== key) { el.dataset.icon = key; el.firstChild.innerHTML = iconHtml(icon, clip); }
+}
+// Play an animal's stand-up (or, backwards, sit-down) clip once in an <img>, then show its loop.
+// Each play gets a fresh address for the same downloaded file: a browser will not replay a play-once picture it has already shown.
+const moveBlobs = new Map();
+function playMove(img, animal, move, then) {
+  if (!img || calm.matches) return;
+  const url = `animals/${animal}-${move}.webp`;
+  if (!moveBlobs.has(url)) moveBlobs.set(url, fetch(url).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(url)))));
+  moveBlobs.get(url).then(async (blob) => {
+    if (!img.isConnected) return;
+    const once = URL.createObjectURL(blob);
+    const pre = new Image(); pre.src = once;
+    await pre.decode().catch(() => {});
+    if (!img.isConnected) { URL.revokeObjectURL(once); return; }
+    img.src = once;
+    new Image().src = then;                                  // start fetching the loop that follows
+    setTimeout(() => { if (img.isConnected) img.src = then; URL.revokeObjectURL(once); }, ANIMALS[animal] || 1000);
+  }).catch(() => { moveBlobs.delete(url); if (img.isConnected) img.src = then; });
+}
 const r5 = (n) => Math.round(n * 1e5) / 1e5;
 const imperial = /^en-(US|LR|MM)/.test(navigator.language || '');
 
@@ -55,7 +89,7 @@ const randId = (n) => {
   return [...crypto.getRandomValues(new Uint8Array(n))].map((b) => abc[b % abc.length]).join('');
 };
 
-const me = Object.assign({ id: randId(12), name: '', icon: ICONS[Math.floor(Math.random() * ICONS.length)], color: COLORS[Math.floor(Math.random() * COLORS.length)], ttl: 60, wake: true },
+const me = Object.assign({ id: randId(12), name: '', icon: ICONS[Math.floor(Math.random() * Object.keys(ANIMALS).length)], color: COLORS[Math.floor(Math.random() * COLORS.length)], ttl: 60, wake: true },
   load('packmap.me', {}));
 const saveMe = () => save('packmap.me', me);
 
@@ -406,14 +440,21 @@ function renderNow() {
       ly.marker.on('click', (e) => { L.DomEvent.stopPropagation(e); select(uid); });
       layers.set(uid, ly);
     }
-    const key = [name, icon, color, ago, self, st.fresh, mo.state, mo.heading, selected === uid].join('|');
+    if (mo.state === 'moving' && mo.heading % 180) ly.left = mo.heading > 180;   // keep facing the way it last walked
+    const animal = animalOf(icon), clip = clipFor(mo.state, st.fresh);
+    const key = [name, icon, color, ago, self, st.fresh, mo.state, mo.heading, ly.left, selected === uid].join('|');
     if (key !== ly.key) {
       ly.key = key;
-      const cls = `pin ${mo.state}${st.fresh ? '' : ' away'}${self ? ' self' : ''}${selected === uid ? ' sel' : ''}`;
+      // Standing up or sitting down: start from the old pose, play the move once, then loop the new pose.
+      const move = animal && ly.icon === icon && ly.clip !== clip && (ly.clip === 'sit' && clip === 'walk' ? 'rise' : ly.clip === 'walk' && clip === 'sit' ? 'settle' : '');
+      const shown = move ? ly.clip : clip;
+      ly.icon = icon; ly.clip = clip;
+      const cls = `pin ${mo.state}${st.fresh ? '' : ' away'}${self ? ' self' : ''}${selected === uid ? ' sel' : ''}${ly.left ? ' left' : ''}`;
       ly.marker.setIcon(L.divIcon({
         className: 'pin-wrap', iconSize: [0, 0],
-        html: `<div class="${cls}" style="--c:${color}">${mo.state === 'moving' ? `<i class="hd" style="--h:${mo.heading}deg"></i>` : ''}<span class="av"><span>${icon}</span></span><span class="lbl">${esc(self ? 'You' : name)}${ago ? ` · ${esc(ago)}` : ''}</span></div>`,
+        html: `<div class="${cls}" style="--c:${color}">${mo.state === 'moving' ? `<i class="hd" style="--h:${mo.heading}deg"></i>` : ''}<span class="av"><span>${iconHtml(icon, shown)}</span></span><span class="lbl">${esc(self ? 'You' : name)}${ago ? ` · ${esc(ago)}` : ''}</span></div>`,
       }));
+      if (move) playMove(ly.marker.getElement()?.querySelector('img.an'), animal, move, `animals/${animal}-${clip}.webp`);
       ly.marker.setZIndexOffset(self ? 1000 : st.fresh ? 500 : 0);
       ly.line.setStyle({ color, opacity: st.fresh ? .75 : .5 });
     }
@@ -522,7 +563,7 @@ function syncChips(box, els, list) {
       b.dataset.key = key;
       b.className = `chip ${x.mo.state}${x.st.fresh ? '' : ' away'}${selected === x.uid ? ' sel' : ''}`;
       b.style.setProperty('--c', x.color);
-      b.innerHTML = `<span class="av sm"><span>${x.icon}</span></span><span><div class="nm">${esc(x.self ? `${x.name} (you)` : x.name)}</div><div class="sub">${esc(subline(x))}</div></span>`;
+      b.innerHTML = `<span class="av sm"><span>${iconHtml(x.icon)}</span></span><span><div class="nm">${esc(x.self ? `${x.name} (you)` : x.name)}</div><div class="sub">${esc(subline(x))}</div></span>`;
     }
     if (box.children[i] !== b) box.insertBefore(b, box.children[i] || null);
   });
@@ -536,7 +577,7 @@ function renderSheet(list) {
   const x = list.find((y) => y.uid === selected);
   $('sheet').hidden = !x;
   if (!x) return;
-  $('sheet-dot').style.setProperty('--c', x.color); $('sheet-dot').firstChild.textContent = x.icon;
+  $('sheet-dot').style.setProperty('--c', x.color); setIconEl($('sheet-dot'), x.icon, clipFor(x.mo.state, x.st.fresh));
   $('sheet-dot').classList.toggle('gone', !x.st.fresh); $('sheet-dot').classList.toggle('going', x.mo.state === 'moving');
   $('sheet-name').textContent = x.self ? `${x.name} (you)` : x.name;
   $('sheet-sub').textContent = subline(x) + (x.m.ac > 25 && x.st.live ? ` · ±${fmtDist(x.m.ac)}` : '');
@@ -620,7 +661,7 @@ function renderMarkSheet(id) {
   $('sheet').hidden = !okMark(m) || !markLayers.has(id);
   if ($('sheet').hidden) return;
   const who = m.u === me.id ? 'you' : String(m.n || '?').slice(0, 20);
-  $('sheet-dot').style.setProperty('--c', okColor(m.c)); $('sheet-dot').firstChild.textContent = okIcon(m.i);
+  $('sheet-dot').style.setProperty('--c', okColor(m.c)); setIconEl($('sheet-dot'), okIcon(m.i));
   $('sheet-dot').classList.remove('gone', 'going');
   $('sheet-name').textContent = `⭐ ${String(m.x || '').slice(0, NOTE_MAX) || 'Starred spot'}`;
   const n = scents(m);
@@ -844,7 +885,7 @@ function showPing(uid) {
   const icon = self ? me.icon : x?.icon || okIcon(m?.i), color = self ? okColor(me.color) : x?.color || okColor(m?.c);
   playPing(uid);
   navigator.vibrate?.([70, 60, 70, 60, 140]);
-  toast(self ? 'Ping sent to the pack' : `${icon} ${name} pinged`);
+  toast(self ? 'Ping sent to the pack' : `${iconText(icon)} ${name} pinged`);
   const ly = layers.get(uid);
   if (!ly || !map) return;
   const ripple = L.marker(ly.marker.getLatLng(), {
@@ -889,12 +930,12 @@ function pickers(prefix, onPick) {
     b.type = 'button'; b.className = `${cls}${on ? ' on' : ''}`; b.setAttribute('aria-label', label);
     return b;
   };
-  const preview = () => { prev.style.setProperty('--c', me.color); prev.firstChild.textContent = me.icon; };
+  const preview = () => { prev.style.setProperty('--c', me.color); setIconEl(prev, me.icon, 'sit'); };
   const draw = () => {
     preview();
     iconBox.replaceChildren(...ICONS.map((ic) => {
-      const b = btn('icon-opt', ic === me.icon, `Icon ${ic}`);
-      b.textContent = ic;
+      const b = btn('icon-opt', ic === me.icon, `Icon ${animalOf(ic) || ic}`);
+      b.innerHTML = iconHtml(ic);
       b.onclick = () => { me.icon = ic; draw(); onPick?.(); };
       return b;
     }));

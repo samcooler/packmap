@@ -210,4 +210,6 @@ body.raster .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness
 .av.sm img.an { width: 26px; height: 26px; }
 .av.lg img.an { width: 56px; height: 56px; }
 .icon-opt img.an { width: 34px; height: 34px; display: block; margin: auto; }
+.av:has(img.an) { animation: none; }                          /* the walk itself shows the movement */
+.icon-opt:has(img.an) { height: 48px; }
 .pin.left img.an { transform: scaleX(-1); }                   /* walking west: face that way */
