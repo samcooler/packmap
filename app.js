@@ -337,7 +337,7 @@ function initMap() {
   // Zoomed out, names would cover the map: show only the picked person's until zoomed in to street level.
   // Zoomed out over several miles, the pictures shrink a little too.
   const names = () => { const z = map.getZoom(); $('map').classList.toggle('far', z < NAMES_ZOOM); $('map').classList.toggle('tiny', z < SMALL_PINS_ZOOM); };
-  map.on('zoomend', names); names();
+  map.on('zoomend', () => { names(); render(); }); names();   // render: traces are simplified to suit the zoom
   new ResizeObserver(() => map.invalidateSize()).observe($('map'));   // phone rotation, address bar hiding
 }
 
@@ -394,6 +394,50 @@ function motionOf(uid, m, st, now) {
   const y = Math.sin(dLo) * Math.cos(m.la * rad);
   const x = Math.cos(from.la * rad) * Math.sin(m.la * rad) - Math.sin(from.la * rad) * Math.cos(m.la * rad) * Math.cos(dLo);
   return { state: 'moving', heading: (Math.round(Math.atan2(y, x) / rad / 30) * 30 + 360) % 360 };
+}
+// ---------- tidy traces: GPS wanders 5–30 m even when nobody moves ----------
+const STAY_M = 20;            // fixes that stay within this of each other are one spot, drawn as a single point
+const SPIKE_M = 30;           // a lone fix this far off that comes straight back is a glitch
+/** A trace as it should be drawn: stays collapsed, glitches dropped, then smoothed and simplified for the zoom.
+ *  pts: [[lat, lng], ...] oldest first; the last is where the pin is. tolM: simplify away wiggles smaller than this. */
+function tidyTrace(pts, tolM) {
+  if (pts.length < 2) return [];
+  const P = pts.map(([la, lo]) => ({ la, lo }));
+  // 1. Glitches: out and straight back again.
+  const q = P.filter((p, i) => {
+    if (i === 0 || i === P.length - 1) return true;
+    const a = dist(P[i - 1], p), b = dist(p, P[i + 1]), c = dist(P[i - 1], P[i + 1]);
+    return !(a > SPIKE_M && b > SPIKE_M && c < Math.min(a, b) / 2);
+  });
+  // 2. Stays: a run of fixes within STAY_M of its running centre becomes that centre. Twice: the centres of a long
+  //    stay's pieces sit close together (the noise averages out), while a walk's stay STAY_M or more apart.
+  const stays = (pts) => {
+    const r = []; let c = null;
+    for (const p of pts) {
+      if (c && dist(c, p) <= STAY_M) { c.n += p.n || 1; const w = (p.n || 1) / c.n; c.la += (p.la - c.la) * w; c.lo += (p.lo - c.lo) * w; continue; }
+      if (c) r.push(c);
+      c = { la: p.la, lo: p.lo, n: p.n || 1 };
+    }
+    return [...r, c];
+  };
+  const out = stays(stays(q.slice(0, -1)));
+  out.push({ ...P[P.length - 1] });          // the line ends at the pin itself
+  if (out.length > 1 && dist(out[out.length - 2], out[out.length - 1]) <= STAY_M) out.splice(out.length - 2, 1);
+  if (out.every((p) => dist(p, out[out.length - 1]) <= 2 * STAY_M)) return [];   // has not gone anywhere: no line at all
+  // 3. Smooth the corners a little (ends stay put).
+  const sm = out.map((p, i) => (i === 0 || i === out.length - 1 ? p
+    : { la: (out[i - 1].la + 2 * p.la + out[i + 1].la) / 4, lo: (out[i - 1].lo + 2 * p.lo + out[i + 1].lo) / 4 }));
+  // 4. Drop points that bend the line by less than tolM (Douglas–Peucker, on a flat local projection).
+  const k = Math.cos(sm[0].la * Math.PI / 180), xy = sm.map((p) => [p.lo * 111320 * k, p.la * 110540]);
+  const keep = new Uint8Array(sm.length); keep[0] = keep[sm.length - 1] = 1;
+  const stack = [[0, sm.length - 1]];
+  while (stack.length) {
+    const [i, j] = stack.pop(); let far = -1, fd = tolM;
+    const [ax, ay] = xy[i], [bx, by] = xy[j], dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1;
+    for (let m = i + 1; m < j; m++) { const d = Math.abs(dy * (xy[m][0] - ax) - dx * (xy[m][1] - ay)) / L; if (d > fd) { fd = d; far = m; } }
+    if (far > 0) { keep[far] = 1; stack.push([i, far], [far, j]); }
+  }
+  return sm.filter((_, i) => keep[i]).map((p) => [p.la, p.lo]);
 }
 const keepMin = (m) => (m.bg ? Math.max(m.ttl || 0, 15) : (m.ttl || 0));
 
@@ -507,8 +551,12 @@ function renderNow() {
     const keep = keepMin(m) * 60000;
     const pts = (Array.isArray(m.tr) ? m.tr : []).filter((p) => Array.isArray(p) && now - p[2] < keep).map((p) => [p[0], p[1]]);
     pts.push([m.la, m.lo]);
-    const lineKey = `${pts.length}|${pts[0]}|${pts[pts.length - 1]}`;
-    if (lineKey !== ly.lineKey) { ly.lineKey = lineKey; ly.line.setLatLngs(pts.length > 1 ? pts : []); }
+    const z = map.getZoom(), lineKey = `${pts.length}|${pts[0]}|${pts[pts.length - 1]}|${z}`;
+    if (lineKey !== ly.lineKey) {
+      // Simplify by about 2 screen pixels at this zoom (at least 4 m), so zoomed out, close traces stay calm.
+      const mPerPx = 156543 * Math.cos(m.la * Math.PI / 180) / 2 ** z;
+      ly.lineKey = lineKey; ly.line.setLatLngs(tidyTrace(pts, Math.max(4, 2 * mPerPx)));
+    }
 
     // Accuracy ring, only when the fix is rough enough to matter.
     const ring = st.live && m.ac > 25 ? Math.min(m.ac, 500) : 0;
@@ -819,7 +867,8 @@ function onPosition(la, lo, ac) {
   pos = { la: r5(la), lo: r5(lo), ac: Math.round(ac || 0) };
   banner('gps', null);
   const last = trail[trail.length - 1];
-  if (pos.ac < 60 && (!last || dist(pos, { la: last[0], lo: last[1] }) > TRAIL_STEP_M)) {
+  // A rough fix has to move further to count, so standing still with a wandering GPS adds little to the trace.
+  if (pos.ac < 60 && (!last || dist(pos, { la: last[0], lo: last[1] }) > Math.max(TRAIL_STEP_M, Math.min(pos.ac, 40)))) {
     trail.push([pos.la, pos.lo, store.now()]);
     const cutoff = store.now() - Math.max(me.ttl, 15) * 60000;
     trail = trail.filter((p) => p[2] > cutoff).slice(-TRAIL_MAX);
