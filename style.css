@@ -226,4 +226,13 @@ body.raster .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness
 .icon-opt img.an { width: 34px; height: 34px; display: block; margin: auto; }
 .av:has(img.an) { animation: none; }                          /* the walk itself shows the movement */
 .icon-opt:has(img.an) { height: 48px; }
+/* The animated characters get a little glowing ring in the picker (in your ring colour), so they stand out from the emoji */
+.icon-opt img.an { border-radius: 50%; box-shadow: 0 0 0 1.5px var(--c, var(--accent)), 0 0 8px 1px var(--c, var(--accent));
+  animation: opt-glow 2.6s ease-in-out infinite; }
+.icon-opt:nth-child(3n+2) img.an { animation-delay: -.9s; }
+.icon-opt:nth-child(3n) img.an { animation-delay: -1.7s; }
+@keyframes opt-glow {
+  0%, 100% { box-shadow: 0 0 0 1.5px var(--c, var(--accent)), 0 0 5px 0 var(--c, var(--accent)); }
+  50% { box-shadow: 0 0 0 1.5px var(--c, var(--accent)), 0 0 11px 2px var(--c, var(--accent)); }
+}
 .pin.left img.an { transform: scaleX(-1); }                   /* walking west: face that way */

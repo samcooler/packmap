@@ -1096,7 +1096,7 @@ function pickers(prefix, onPick) {
     return b;
   };
   const preview = () => {
-    prev.style.setProperty('--c', me.color);
+    prev.style.setProperty('--c', me.color); iconBox.style.setProperty('--c', me.color);   // the animals' glow rings match
     const was = prev.dataset.icon;
     setIconEl(prev, me.icon, 'sit', true);
     if (prev.dataset.icon !== was) actOut(prev, animalOf(me.icon));   // only on a new animal, not a new colour
