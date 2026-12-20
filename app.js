@@ -1,6 +1,6 @@
 import { firebaseConfig } from './config.js';
 
-const COLORS = ['#ff5d5d', '#ffa53d', '#ffe14d', '#6be675', '#3dd6d0', '#5aa2ff', '#b18cff', '#ff7ad1'];
+const COLORS = ['#ff5d5d', '#ffa53d', '#ffe14d', '#b6f23d', '#6be675', '#3dd6d0', '#8fd3ff', '#5aa2ff', '#b18cff', '#e14bff', '#ff7ad1', '#f4f1ff'];
 // Painted animal characters: name -> how long its stand-up / take-off clip runs, in ms. Stored as "@name".
 // IDLE: how long each one's resting loop runs, in ms (the loop starts and ends in the plain resting pose).
 const IDLE = { wolf: 9000, dog: 8000, cat: 8000, raccoon: 9000, possum: 8000, moth: 8000, pigeon: 8000, crow: 9000, otter: 9000, snail: 9000 };
@@ -34,6 +34,8 @@ const OVERLAYS = {
     ],
   },
 };
+// How far away a howl (ping) can come from and still sound on this phone. Metres; 0 = never.
+const HEAR_ANY = 1e9, HEARS = [HEAR_ANY, 1609, 805, 304, 152, 0];   // 1 mi, ½ mi, 1000 ft, 500 ft
 const TTLS = [[0, 'Disappear right away'], [15, '15 minutes'], [60, '1 hour'], [240, '4 hours'], [720, '12 hours']];
 const STALE_MS = 45_000;        // no update for this long = treated as having left
 const BG_FRESH_MS = 180_000;   // a screen-off fix newer than this still counts as "here"
@@ -105,6 +107,37 @@ function playMove(img, animal, move, then) {
     setTimeout(() => { if (img.isConnected) img.src = then; URL.revokeObjectURL(once); }, ANIMALS[animal] || 1000);
   }).catch(() => { moveBlobs.delete(url); if (img.isConnected) img.src = then; });
 }
+// The icon picker's preview acts the animal out, over and over: sitting, standing up, walking, sitting down.
+// Each clip is fetched once; each play gets a fresh address (a play-once clip will not replay otherwise) and is
+// decoded before it is shown, so there is no blank frame between clips.
+const clipBlobs = new Map();
+const clipBlob = (url) => {
+  if (!clipBlobs.has(url)) clipBlobs.set(url, fetch(url).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(url))))
+    .catch((e) => { clipBlobs.delete(url); throw e; }));
+  return clipBlobs.get(url);
+};
+function actOut(el, animal) {
+  const run = el.act = (el.act || 0) + 1;          // a newer call (another animal picked) stops this one
+  const img = el.querySelector('img.an');
+  if (!animal || !img) return;
+  const ms = ANIMALS[animal] || 1000, steps = [['sit', 3000], ['rise', ms], ['walk', 3900], ['settle', ms]];
+  let i = 0, shown = null;
+  const next = async () => {
+    if (el.act !== run || !img.isConnected) { if (shown) URL.revokeObjectURL(shown); return; }
+    if (!el.offsetParent) { i = 0; setTimeout(next, 1000); return; }   // picker closed: wait, then start again sitting
+    const [clip, wait] = steps[i++ % steps.length];
+    try {
+      const url = URL.createObjectURL(await clipBlob(`animals/${animal}-${clip}-lg.webp`));
+      const pre = new Image(); pre.src = url; await pre.decode().catch(() => {});
+      if (el.act !== run) { URL.revokeObjectURL(url); return; }
+      delete img.dataset.loop; img.src = url;
+      if (shown) URL.revokeObjectURL(shown);
+      shown = url;
+    } catch { /* offline: keep what is showing and try the next clip */ }
+    setTimeout(next, wait);
+  };
+  next();
+}
 const r5 = (n) => Math.round(n * 1e5) / 1e5;
 const imperial = /^en-(US|LR|MM)/.test(navigator.language || '');
 
@@ -116,7 +149,7 @@ const randId = (n) => {
   return [...crypto.getRandomValues(new Uint8Array(n))].map((b) => abc[b % abc.length]).join('');
 };
 
-const me = Object.assign({ id: randId(12), name: '', icon: ICONS[Math.floor(Math.random() * Object.keys(ANIMALS).length)], color: COLORS[Math.floor(Math.random() * COLORS.length)], ttl: 60, wake: true },
+const me = Object.assign({ id: randId(12), name: '', icon: ICONS[Math.floor(Math.random() * Object.keys(ANIMALS).length)], color: COLORS[Math.floor(Math.random() * COLORS.length)], ttl: 60, wake: true, hear: HEAR_ANY },
   load('packmap.me', {}));
 const saveMe = () => save('packmap.me', me);
 
@@ -291,7 +324,7 @@ const tracks = new Map();   // uid -> screen-off fixes [{ la, lo, ac, t }], olde
 const watched = new Set();
 const layers = new Map();
 let packMeta = {}, myAuth = null;   // pack-wide settings, and this device's sign-in id (null until signed in)
-let marks = {}, overlayLayer = null, pendingMark = null;
+let marks = {}, overlayLayer = null, maskRenderer = null, pendingMark = null;
 const markLayers = new Map();   // mark id -> { marker, key }
 let lastList = [];           // what render() last drew, for looking up who pinged   // uid -> { marker, line, circle, key }
 
@@ -828,14 +861,20 @@ function drawOverlay() {
   const o = OVERLAYS[packMeta.overlay];
   $('set-overlay').value = o ? packMeta.overlay : '';
   if (!o || !map) return;
-  if (!map.getPane('mask')) map.createPane('mask').style.zIndex = 250;   // above the map, below traces and people
-  map.getPane('mask').style.pointerEvents = 'none';
+  if (!map.getPane('mask')) {
+    map.createPane('mask').style.zIndex = 250;   // above the map, below traces and people
+    map.getPane('mask').style.pointerEvents = 'none';
+    // Leaflet draws shapes only a little past the screen edge and redraws them when a pan ends, so newly revealed
+    // map showed undimmed (lighter) until then. The mask gets a whole screen of margin and is redrawn while moving.
+    maskRenderer = L.svg({ pane: 'mask', padding: 1 });
+    map.on('move', L.Util.throttle(() => { if (maskRenderer._map) maskRenderer._update(); }, 120));
+  }
   const world = [[-89, -540], [89, -540], [89, 540], [-89, 540]];
   overlayLayer = L.layerGroup([
     // Everything outside the area fades into the dark.
-    L.polygon([world, o.points], { pane: 'mask', stroke: false, fillColor: '#05030b', fillOpacity: .68, interactive: false }),
-    L.polygon(o.points, { pane: 'mask', color: '#c9a2ff', weight: 11, opacity: .22, fill: false, interactive: false }),
-    L.polygon(o.points, { pane: 'mask', color: '#fff', weight: 3, opacity: .9, fill: false, interactive: false }),
+    L.polygon([world, o.points], { pane: 'mask', renderer: maskRenderer, stroke: false, fillColor: '#05030b', fillOpacity: .68, interactive: false }),
+    L.polygon(o.points, { pane: 'mask', renderer: maskRenderer, color: '#c9a2ff', weight: 11, opacity: .22, fill: false, interactive: false }),
+    L.polygon(o.points, { pane: 'mask', renderer: maskRenderer, color: '#fff', weight: 3, opacity: .9, fill: false, interactive: false }),
   ]).addTo(map);
 }
 
@@ -995,11 +1034,18 @@ function chime(uid) {
 function showPing(uid) {
   const self = uid === me.id, x = lastList.find((y) => y.uid === uid), m = members[uid];
   if (!x && !m && !self) return;
+  // Out of earshot (this phone's setting): no sound, buzz or message, just the ripple on the map. Off: nothing at all.
+  const from = x?.m || m, far = !self && pos && from && typeof from.la === 'number' && dist(pos, from) > me.hear;
+  if (!self && me.hear === 0) return;
+  if (far) return showRipple(uid, self ? okColor(me.color) : x?.color || okColor(m?.c));
   const name = self ? me.name : x?.name || String(m?.n || '?').slice(0, 20);
   const icon = self ? me.icon : x?.icon || okIcon(m?.i), color = self ? okColor(me.color) : x?.color || okColor(m?.c);
   playPing(uid);
   navigator.vibrate?.([70, 60, 70, 60, 140]);
   toast(self ? 'Ping sent to the pack' : `${iconText(icon)} ${name} pinged`);
+  showRipple(uid, color);
+}
+function showRipple(uid, color) {
   const ly = layers.get(uid);
   if (!ly || !map) return;
   const ripple = L.marker(ly.marker.getLatLng(), {
@@ -1044,7 +1090,12 @@ function pickers(prefix, onPick) {
     b.type = 'button'; b.className = `${cls}${on ? ' on' : ''}`; b.setAttribute('aria-label', label);
     return b;
   };
-  const preview = () => { prev.style.setProperty('--c', me.color); setIconEl(prev, me.icon, 'sit', true); };
+  const preview = () => {
+    prev.style.setProperty('--c', me.color);
+    const was = prev.dataset.icon;
+    setIconEl(prev, me.icon, 'sit', true);
+    if (prev.dataset.icon !== was) actOut(prev, animalOf(me.icon));   // only on a new animal, not a new colour
+  };
   const draw = () => {
     preview();
     iconBox.replaceChildren(...ICONS.map((ic) => {
@@ -1102,7 +1153,7 @@ function wireUi() {
 
   const changed = () => { saveMe(); render(); publish(true); };
   $('btn-settings').onclick = () => {
-    $('set-name').value = me.name; $('set-ttl').value = me.ttl; $('set-wake').checked = me.wake; refreshOwnerUi();
+    $('set-name').value = me.name; $('set-ttl').value = me.ttl; $('set-hear').value = HEARS.includes(me.hear) ? me.hear : HEAR_ANY; $('set-wake').checked = me.wake; refreshOwnerUi();
     pickers('set', changed);
     $('settings').hidden = false;
   };
@@ -1126,6 +1177,8 @@ function wireUi() {
   $('set-ttl').replaceChildren(...TTLS.map(([v, t]) => new Option(t, v)));
   $('set-name').onchange = (e) => { me.name = e.target.value.trim().slice(0, 20) || me.name; changed(); };
   $('set-ttl').onchange = (e) => { me.ttl = Number(e.target.value); changed(); };
+  $('set-hear').replaceChildren(...HEARS.map((v) => new Option(v === HEAR_ANY ? 'From anywhere' : v ? `Only within ${fmtDist(v)}` : 'Never: silence pings', v)));
+  $('set-hear').onchange = (e) => { me.hear = Number(e.target.value); saveMe(); };
   $('set-wake').onchange = (e) => { me.wake = e.target.checked; saveMe(); syncWake(); };
   $('btn-track').onclick = openTrack;
   $('track-close').onclick = () => { $('track').hidden = true; };
