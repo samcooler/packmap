@@ -23,10 +23,10 @@ WBODY="M14.4 31.6 C15 27.4 21.4 26 28 27 C33 27.7 36.8 26.2 39.8 23.2 L45.6 18.2
 WTAIL="M17 29.2 C12.2 30.4 8.4 36 7.4 43.4 C7 47.6 8.4 51 10.4 51.2 C12.4 46.8 15.6 41.6 19.6 37Z"
 F_UP="M35 30 C34.4 35 36 39.6 38 41.6 L42.2 41.4 C43.8 38 44 33.6 42.8 30Z"
 F_FORE="M37.8 39.2 C37.5 42.4 38.4 46.4 39 49.6 C39.7 50.3 41.1 50.3 41.8 49.6 C42.3 46 42.8 42.6 42.6 39.2Z"
-F_PAW="M39 48.6 C38.9 50.6 39.2 53 39.6 54.6 C38.8 55.6 38.7 57 40 57 L43.8 57 C44.6 56.2 44.2 54.9 42.9 54.5 C42.3 52.6 42 50.6 41.8 48.6Z"
+F_PAW="M38.9 48.4 C38.1 49.4 38 50.6 38.9 51.3 L39.4 53.6 C38.6 54.4 38.3 55.6 38.8 56.4 C39 56.9 39.6 57 40.2 57 L44.6 57 C45.4 56.9 45.6 56 45.2 55.3 C44.6 54.4 43.4 53.9 42.6 53.6 L42 48.4Z"
 H_THIGH="M14.4 30.6 C13.8 36 16.4 40.8 21.6 43.6 L26.2 41.8 C27.6 37.6 27.2 33 25.6 29.4Z"
 H_GASK="M21.2 40.4 C19.4 43.4 17.6 46 16.4 48.2 C17 49.6 18.6 50.4 19.8 50 C21.8 47.6 24.6 45.2 26.4 42.6Z"
-H_PAW="M16.4 47.8 C16.8 50.2 17.6 52.8 18.3 54.6 C17.5 55.6 17.4 57 18.8 57 L22.8 57 C23.7 56.2 23.2 54.9 21.8 54.5 C21 52.8 20.4 51 19.9 49.4Z"
+H_PAW="M16.4 47.8 C16.8 50.2 17.6 52.8 18.2 53.8 C17.4 54.6 17.1 55.6 17.6 56.4 C17.8 56.9 18.4 57 19 57 L23.4 57 C24.2 56.9 24.4 56 24 55.3 C23.4 54.4 22.4 53.9 21.6 53.6 C20.8 52.4 20.3 51 19.9 49.4Z"
 HEADP="M42.4 23 C42.2 17.6 47.4 14.4 51.6 16 C53 16.6 54 18 54.6 19.6 C56.8 20.6 59.6 22 61.4 23.4 C62.4 24.2 62.4 25.6 61.6 26.2 L60.4 26.8 C60.6 27.4 60.2 28 59.4 28.2 L54.6 30 C52 32 47.6 32.8 45 31 C43 29.4 42.4 26 42.4 23Z"
 EAR_N="M46.2 17.6 C46 13.6 47.3 11 49 9.2 C50.7 11.1 52.2 13.4 52.8 16.6Z"
 EAR_F="M43.4 18.4 C43.4 14.8 44.3 12.4 45.6 10.8 C46.9 12.5 47.9 14 48.3 16.8Z"
@@ -43,7 +43,7 @@ def torso_pal(x,y):
     if x>41.5: return (SADDLE+FLANK) if y<26 else (FLANK if y<29 else CHEST)
     return SADDLE if y<30.4 else FLANK if y<36 else BELLY
 def torso_flow(x,y): return 112 if x>41 else 172-(y-27)*1.6
-def torso_len(x,y): return (1.8,3.2) if x>40 else (1.2,2.4)
+def torso_len(x,y): return (2.6,4.4) if x>40 else (1.6,3.2)
 def leg_pal(x,y):
     y=jit(y,1.5)
     return SADDLE+FLANK if y<34 else FLANK if y<42 else LEGP
@@ -62,7 +62,7 @@ def head_pal(x,y):
     return FLANK+["#a89c92","#cfc5b8"]
 def head_flow(x,y): return math.degrees(math.atan2(y-25.4,x-62.5))
 def head_len(x,y):
-    d=math.hypot(x-61,y-25); return (.3,.7) if d<8 else (.6,1.2) if d<13 else (1,1.9)
+    d=math.hypot(x-61,y-25); return (.4,.9) if d<8 else (.8,1.6) if d<13 else (1.3,2.5)
 
 def head():
     return f'''<path d="{EAR_F}" fill="#211f2a"/>
@@ -74,8 +74,8 @@ def head():
   <path d="{HEADP}" fill="url(#wolf-face)"/>
   <path d="M43 21.6 C44 17.6 48 15.4 51.4 16.4 C52.6 17 53.6 18.2 54.2 19.6 L57.4 21.2 C55 21.2 52.6 20.6 50.8 19.8 C47.6 20 45 21.6 43.4 24.4Z" fill="#2b2835" opacity=".8"/>
   <path d="M47 26.4 C50 24 54.4 23.8 57.6 24.8 L61 26.4 L60.4 26.9 C60.6 27.4 60.2 28 59.4 28.2 L54.6 30 C52 32 47.8 32.8 45.2 31 C45.2 29 45.8 27.4 47 26.4Z" fill="#f4ecdf"/>
-  {fur(HEADP, 620, head_flow, head_len, head_pal, widths=(.22,.32), opacity=.7, curl=.25)}
-  {fur("M42.4 24 L43.2 29 L45.4 31.4 L49 32.4 L47 28 Z", 70, lambda x,y: 140, lambda x,y:(1.3,2.4), lambda x,y: CHEST, opacity=.8)}
+  {fur(HEADP, 900, head_flow, head_len, head_pal, widths=(.24,.36), opacity=.72, curl=.25)}
+  {fur("M42.4 24 L43.2 29 L45.4 31.4 L49 32.4 L47 28 Z", 130, lambda x,y: 140, lambda x,y:(1.8,3.4), lambda x,y: CHEST, widths=(.26,.38), opacity=.8)}
   <path d="M50.2 19.7 C51 18.9 52.4 18.8 53.4 19.3 C52.3 19.8 51.2 20 50.2 19.7Z" fill="#efe6d8" opacity=".9"/>
   <path d="M59.3 23.1 C60.8 22.7 62.3 23.8 62.1 25 C61.9 26.1 60.8 26.6 60 26.3 C58.8 25.8 58.5 24 59.3 23.1Z" fill="#100d16"/>
   <path d="M59.9 23.5 C60.5 23.2 61.1 23.4 61.4 23.8" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width=".3" stroke-linecap="round"/>
@@ -91,35 +91,47 @@ def head():
   <path d="M42.9 21.4 C43.8 17.6 47.8 15.2 51.4 16.2" fill="none" stroke="{RIM}" stroke-opacity=".7" stroke-width=".4" stroke-linecap="round"/>'''
 HEAD='<g transform="translate(44 26) scale(.97 .88) translate(-44 -26)">'+head()+'</g>'
 
-TOES=lambda x: f'<path d="M{x+1.6} 55.3 q.5 .7 .3 1.6 M{x+3} 55.3 q.5 .7 .3 1.6" fill="none" stroke="#7d7268" stroke-width=".3" stroke-linecap="round"/><path d="M{x+3.9} 56.4 l.9 .5 M{x+2.6} 56.6 l.8 .4" stroke="#1d1824" stroke-width=".3" stroke-linecap="round"/>'
+def toes(dx=0, front=True):
+    """Toes, knuckles and claws of a paw (drawn for the front paw; dx shifts it to the hind paw). Front paws also get a wrist crease, carpal pad and dewclaw."""
+    X=lambda v: f"{v+dx:.1f}"
+    out=f'''<path d="M{X(40.6)} 54.5 C{X(40.2)} 55.4 {X(40.3)} 56.3 {X(40.7)} 56.9 M{X(42.2)} 54.3 C{X(41.9)} 55.3 {X(42)} 56.2 {X(42.4)} 56.9 M{X(43.7)} 54.6 C{X(43.5)} 55.5 {X(43.6)} 56.3 {X(44)} 56.9" fill="none" stroke="#5d5249" stroke-opacity=".75" stroke-width=".32" stroke-linecap="round"/>
+      <path d="M{X(39.6)} 54.6 q.5 -.7 1.1 -.2 M{X(41)} 54.1 q.6 -.6 1.2 0 M{X(42.6)} 54.2 q.6 -.5 1.2 .2 M{X(44)} 54.8 q.5 -.2 .9 .4" fill="none" stroke="#fffaf0" stroke-opacity=".9" stroke-width=".3" stroke-linecap="round"/>
+      <path d="M{X(41.2)} 56.3 l1 .6 l-1.1 .1Z M{X(42.9)} 56.3 l1 .6 l-1.1 .1Z M{X(44.7)} 56.2 l1.1 .7 l-1.2 .1Z" fill="#17131d"/>
+      <path d="M{X(39)} 56.95 L{X(45)} 56.95" stroke="#2a2430" stroke-opacity=".6" stroke-width=".3" stroke-linecap="round"/>'''
+    if front: out+=f'''<path d="M{X(39.3)} 49.7 q1.4 .6 2.8 0" fill="none" stroke="#6b6058" stroke-opacity=".55" stroke-width=".3" stroke-linecap="round"/>
+      <path d="M{X(39.2)} 51.6 q-1 .2 -.9 1.2 q.5 .1 1 -.3Z" fill="#e2d8c9"/><path d="M{X(38.3)} 52.7 l-.3 .7 l.7 -.4Z" fill="#17131d"/>'''
+    return out
+paw_flow=lambda x,y: 96 if y<54 else 22
 def leg_front(far=False):
     c="far" if far else "near"
     if far:
-        f=lambda d,n: fur(d,n,lambda x,y:97,lambda x,y:(.6,1.3),far_pal,opacity=.7)
-        fills=("url(#wolf-far)",)*3; toes=""
+        f=lambda d,n,fl=lambda x,y:97: fur(d,int(n*1.3),fl,lambda x,y:(.8,1.6),far_pal,widths=(.26,.4),opacity=.7)
+        fills=("url(#wolf-far)",)*3; tz=""
     else:
-        f=lambda d,n: fur(d,n,lambda x,y:98,lambda x,y:(.6,1.4),leg_pal,opacity=.7)
-        fills=("url(#wolf-coat)","url(#wolf-leg)","url(#wolf-leg)"); toes=TOES(39.6)
+        f=lambda d,n,fl=lambda x,y:98: fur(d,int(n*1.5),fl,lambda x,y:(.8,1.8),leg_pal,widths=(.26,.4),opacity=.72)
+        fills=("url(#wolf-coat)","url(#wolf-leg)","url(#wolf-leg)"); tz=toes()
     k=.6 if far else 1
+    feather=fur("M37.6 39.2 L38.8 39.2 L39.6 49.4 L38.8 49.4Z", 46, lambda x,y:148, lambda x,y:(1.2,2.4), far_pal if far else (lambda x,y: FLANK[2:]+LEGP), opacity=.7)
     stripe="" if far else fur("M41.6 40 L42.8 40 L42.2 49.4 L41.4 49.4Z", 22, lambda x,y:92, lambda x,y:(.7,1.4), lambda x,y:["#7d7682","#55505e"], opacity=.55)
     return f'''<g class="wolf-fa {c}"><path d="{F_UP}" fill="{fills[0]}"/>{f(F_UP,int(230*k))}
       <g class="wolf-fb {c}"><path d="{F_FORE}" fill="{fills[1]}"/>{f(F_FORE,int(170*k))}{stripe}
-        <g class="wolf-fc {c}"><path d="{F_PAW}" fill="{fills[2]}"/>{f(F_PAW,int(90*k))}{toes}</g></g></g>'''
+{feather}
+        <g class="wolf-fc {c}"><path d="{F_PAW}" fill="{fills[2]}"/>{f(F_PAW,int(110*k),paw_flow)}{tz}</g></g></g>'''
 def leg_hind(far=False):
     c="far" if far else "near"
     if far:
-        f=lambda d,n,a=100: fur(d,n,lambda x,y:a,lambda x,y:(.6,1.4),far_pal,opacity=.7)
-        fills=("url(#wolf-far)",)*3; toes=""
+        f=lambda d,n,a=100: fur(d,int(n*1.3),(a if callable(a) else (lambda x,y:a)),lambda x,y:(.8,1.8),far_pal,widths=(.26,.4),opacity=.7)
+        fills=("url(#wolf-far)",)*3; tz=""
     else:
-        f=lambda d,n,a=100: fur(d,n,lambda x,y:a,lambda x,y:(.7,1.7),leg_pal,opacity=.7)
-        fills=("url(#wolf-coat)","url(#wolf-leg)","url(#wolf-leg)"); toes=TOES(18.4)
+        f=lambda d,n,a=100: fur(d,int(n*1.5),(a if callable(a) else (lambda x,y:a)),lambda x,y:(1,2.4),leg_pal,widths=(.26,.4),opacity=.72)
+        fills=("url(#wolf-coat)","url(#wolf-leg)","url(#wolf-leg)"); tz=toes(-21.2,False)
     k=.6 if far else 1
     return f'''<g class="wolf-ha {c}"><path d="{H_THIGH}" fill="{fills[0]}"/>{f(H_THIGH,int(380*k),118)}
       <g class="wolf-hb {c}"><path d="{H_GASK}" fill="{fills[1]}"/>{f(H_GASK,int(150*k),128)}
-        <g class="wolf-hc {c}"><path d="{H_PAW}" fill="{fills[2]}"/>{f(H_PAW,int(100*k),82)}{toes}</g></g></g>'''
+        <g class="wolf-hc {c}"><path d="{H_PAW}" fill="{fills[2]}"/>{f(H_PAW,int(120*k),lambda x,y: 80 if y<54 else 22)}{tz}</g></g></g>'''
 
 def tail(d, flow, tipfn):
-    return f'''<path d="{d}" fill="url(#wolf-tailg)"/>{fur(d, 520, flow, lambda x,y:(1.8,3.4), lambda x,y: TIP if tipfn(x,y) else TAILT, opacity=.7, curl=.6)}'''
+    return f'''<path d="{d}" fill="url(#wolf-tailg)"/>{fur(d, 850, flow, lambda x,y:(2.4,4.6), lambda x,y: TIP if tipfn(x,y) else TAILT, widths=(.3,.44), opacity=.7, curl=.7)}'''
 
 # ---------- skeleton: one rig, posed by joint angles ----------
 # Each joint: pivot, its angle when sitting, and its walk cycle as (percent, degrees, lift in px).
@@ -231,11 +243,12 @@ svg=f'''<svg xmlns="http://www.w3.org/2000/svg" class="an an-wolf" viewBox="0 0 
     <ellipse cx="30" cy="40.6" rx="11" ry="2.2" fill="#f8f1e6" opacity=".7" filter="url(#wolf-soft)"/>
     <ellipse cx="31" cy="34.4" rx="6" ry="3.4" fill="#b89a7c" opacity=".4" filter="url(#wolf-soft)"/>
   </g>
-  {fur(WBODY, 2200, torso_flow, torso_len, torso_pal, opacity=.62)}
+  {fur(WBODY, 3200, torso_flow, torso_len, torso_pal, widths=(.3,.46), opacity=.66)}
+  {fur(WBODY, 520, torso_flow, lambda x,y:(3,5.2), lambda x,y: (SADDLE[2:]+["#978e92"]) if jit(y)<30.4 and x<41 else (FLANK[2:]+BELLY[:2]), widths=(.18,.26), opacity=.5, curl=.9)}
   {fur("M15 31 C16 27.6 21.4 26.2 28 27.2 C33 27.8 37 26.4 40 23.4 L45.4 18.8 L46 20.4 L40.6 25 C37.4 28 33 29 28 28.4 C22 27.6 17 28.6 16 31.4Z", 90, lambda x,y: 178, lambda x,y:(1.4,2.6), lambda x,y:[RIM,"#aab6d6"], opacity=.5)}
   {leg_hind()}
   <g class="wolf-unpose">{leg_front()}</g>
-  {fur("M40 23.4 L45.4 18.6 L48.8 29.6 C47 33.4 46 36 44.6 39.6 L41 36 C42 32 41.4 27.4 40 23.4Z", 240, lambda x,y: 108, lambda x,y:(1.8,3.4), lambda x,y: CHEST if jit(y)>26.5 else FLANK, opacity=.7, curl=.9)}
+  {fur("M40 23.4 L45.4 18.6 L48.8 29.6 C47 33.4 46 36 44.6 39.6 L41 36 C42 32 41.4 27.4 40 23.4Z", 380, lambda x,y: 108, lambda x,y:(2.6,4.8), lambda x,y: CHEST if jit(y)>26.5 else FLANK, widths=(.28,.42), opacity=.72, curl=.9)}
   <g class="wolf-neck">{HEAD}</g>
 </g></g></g>
 <g class="wolf-wrap">

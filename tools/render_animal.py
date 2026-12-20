@@ -9,7 +9,7 @@ Usage: python3 tools/render_animal.py wolf [dog ...]      Needs Google Chrome, I
 import pathlib, re, subprocess, sys, tempfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
-PX, COLS = 160, 6             # frame size in pixels; frames captured per screenshot
+PX, COLS = 240, 4             # frame size in pixels; frames captured per screenshot
 WALK_FPS, SIT_FPS = 16, 10
 CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
