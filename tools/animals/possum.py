@@ -62,7 +62,7 @@ def bez(p0, p1, p2, p3, n=10):
 def mix(c1, c2, u):
     u = max(0, min(1, u)); a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]; b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
     return '#%02x%02x%02x' % tuple(round(a[i] + (b[i] - a[i]) * u) for i in range(3))
-def tube(pts, r0, r1, col, scales=True, hairy=0):
+def tube(pts, r0, r1, col, scales=True, cap0=True):
     """pts: centreline; radius r0 -> r1; col(u) -> base colour at 0..1 along it."""
     n = len(pts); L = []; out = []
     for i in range(n):
@@ -73,7 +73,7 @@ def tube(pts, r0, r1, col, scales=True, hairy=0):
     for i in range(n - 1):
         (p, a, r), (q, b, s) = L[i], L[i + 1]; c = col((i + .5) / (n - 1))
         out.append(f'<path d="M{p[0]+a[0]*r:.2f} {p[1]+a[1]*r:.2f}L{q[0]+b[0]*s:.2f} {q[1]+b[1]*s:.2f}L{q[0]-b[0]*s:.2f} {q[1]-b[1]*s:.2f}L{p[0]-a[0]*r:.2f} {p[1]-a[1]*r:.2f}Z" fill="{c}" stroke="{c}" stroke-width=".25" stroke-linejoin="round"/>')
-    (p, a, r) = L[0]; out.insert(0, f'<circle cx="{p[0]:.2f}" cy="{p[1]:.2f}" r="{r:.2f}" fill="{col(0)}"/>')
+    (p, a, r) = L[0]; out.insert(0, '' if not cap0 else f'<circle cx="{p[0]:.2f}" cy="{p[1]:.2f}" r="{r:.2f}" fill="{col(0)}"/>')
     (p, a, r) = L[-1]; out.append(f'<circle cx="{p[0]:.2f}" cy="{p[1]:.2f}" r="{r:.2f}" fill="{col(1)}"/>')
     line = lambda k: "M" + "L".join(f"{p[0]+a[0]*r*k:.2f} {p[1]+a[1]*r*k:.2f}" for p, a, r in L)
     out.append(f'<path d="{line(-.62)}" fill="none" stroke="#3a2a44" stroke-opacity=".3" stroke-width="{r0*.5:.2f}" stroke-linecap="butt" stroke-linejoin="round"/>')
@@ -91,12 +91,14 @@ def tube(pts, r0, r1, col, scales=True, hairy=0):
     out.append(f'<path d="{line(.98)}" fill="none" stroke="{RIM}" stroke-opacity=".3" stroke-width=".2" stroke-linecap="butt" stroke-linejoin="round"/><path d="{line(-.98)}" fill="none" stroke="{RIM}" stroke-opacity=".3" stroke-width=".2" stroke-linecap="butt" stroke-linejoin="round"/>')
     return "".join(out)
 TAILC = lambda u: mix("#cfb0ad", "#e4cbc5", u)
+norm_ = lambda d: (d + 180) % 360 - 180
 # The tail: one long S, cut into NT rigid pieces that each turn about the joint with the piece before.
 T_BASE = (20.8, 40.2)
-_c = bez(T_BASE, (18.5, 40.3), (16.2, 41.6), (14.2, 43.2), 24) + bez((14.2, 43.2), (12.4, 44.6), (10.8, 45.7), (9.9, 45.2), 18)[1:] + bez((9.9, 45.2), (8.9, 44.7), (8.6, 43.7), (9.4, 43), 12)[1:]
+_c = (bez(T_BASE, (18.6, 39.6), (16.6, 37.4), (14, 37.2), 24) + bez((14, 37.2), (11.2, 37), (9.6, 39.6), (9.4, 42.6), 24)[1:]
+      + bez((9.4, 42.6), (9.3, 45.2), (10.2, 47.4), (12, 47.3), 20)[1:] + bez((12, 47.3), (13.4, 47.2), (14, 46), (13.4, 45.2), 10)[1:])
 _cum = [0]
 for _a, _b in zip(_c, _c[1:]): _cum.append(_cum[-1] + math.dist(_a, _b))
-T_LEN = _cum[-1]; NT = 10
+T_LEN = _cum[-1]; NT = 16
 def _at(sl):
     for i in range(len(_c) - 1):
         if _cum[i + 1] >= sl - 1e-9:
@@ -104,12 +106,13 @@ def _at(sl):
     return _c[-1]
 T_SEG = [[_at(T_LEN * (i + k / 6) / NT) for k in range(7)] for i in range(NT)]
 T_REST = [math.degrees(math.atan2(g[-1][1] - g[0][1], g[-1][0] - g[0][0])) % 360 for g in T_SEG]     # heading of each piece as drawn
-T_RAD = lambda f: 1.65 - 1.33 * f ** .85
+for _i in range(1, NT): T_REST[_i] = T_REST[_i - 1] + norm_(T_REST[_i] - T_REST[_i - 1])
+T_RAD = lambda f: 1.8 - 1.44 * f ** .85
 def tail_piece(i):
-    col = lambda u: mix("#221f29", mix("#c9a9a8", "#e4cbc5", (i + u) / NT), ((i + u) / NT - .15) / .16)
-    out = tube(T_SEG[i], T_RAD(i / NT), T_RAD((i + 1) / NT), col, scales=i > 0)
+    col = lambda u: mix("#221f29", mix("#d9a7aa", "#efcbc8", (i + u) / NT), ((i + u) / NT - .1) / .12)
+    out = tube(T_SEG[i], T_RAD(i / NT), T_RAD((i + 1) / NT), col, scales=i > 0, cap0=i == 0)
     if i == 0: out += fur("M22 38.2 L17.8 39.2 L17 40.6 L17.8 42.6 L22 42.4Z", 150, lambda x, y: 172, lambda x, y: (1.2, 2.4), lambda x, y: GUARD + MIDG[:1], widths=(.2, .3), opacity=.75)
-    if i == 1: out += fur("M19.4 39.2 L16.8 39.8 L16.6 42.4 L19.2 42.4Z", 40, lambda x, y: 165, lambda x, y: (.8, 1.6), lambda x, y: GUARD[1:] + ["#6d5a66"], widths=(.16, .24), opacity=.6)
+    if i == 99: out += fur("M19.4 39.2 L16.8 39.8 L16.6 42.4 L19.2 42.4Z", 40, lambda x, y: 165, lambda x, y: (.8, 1.6), lambda x, y: GUARD[1:] + ["#6d5a66"], widths=(.16, .24), opacity=.6)
     return out
 def tail_chain(lo, hi):
     """Nested groups t0..t9; only pieces lo..hi-1 are painted (the root goes behind the body, the rest in front)."""
@@ -218,14 +221,20 @@ K = 1.06          # the whole animal is drawn 1.06x, standing on the same ground
 W = 1.0           # seconds per walk cycle
 S = 8             # seconds per idle loop
 RISE = 1.0        # seconds to stand up; sitting down takes the same
-PS = -43          # trunk angle when sitting (tips back about the shoulder)
-NECK_SIT, NECK_WALK = 37, 0
+PS = -52          # trunk angle when sitting (tips back about the shoulder)
+NECK_SIT, NECK_WALK = 47, 0
+HP, PT = (24, 46), (6.5, 8.6)      # the trunk tips back about the hips and the rump drops to the ground
+def pose_pt(p, k=1):
+    q = rot(p, PS * k, HP); return (q[0] + PT[0] * k, q[1] + PT[1] * k)
+def unpose_pt(p, k=1): return rot((p[0] - PT[0] * k, p[1] - PT[1] * k), -PS * k, HP)
 OFF = {('h', 'near'): (0, 0), ('h', 'far'): (3.2, 0), ('f', 'near'): (0, 0), ('f', 'far'): (-3.2, 0)}
 PHASE = {('h', 'near'): 0, ('f', 'near'): .75, ('h', 'far'): .5, ('f', 'far'): .25}     # lateral-sequence walk
 LEG = {'f': (FS, FE, FW), 'h': (HH, HK, HA)}
 STANCE, STRIDE, LIFT = .6, 6.0, 2.2
-SIT_ANKLE = {('h', 'near'): (29.4, 54.5), ('h', 'far'): (31.8, 54.5), ('f', 'near'): (39.3, 54.5), ('f', 'far'): (36.6, 54.5)}
+SIT_ANKLE = {('h', 'near'): (31, 54.5), ('h', 'far'): (33.4, 54.5), ('f', 'near'): (41.2, 48.4), ('f', 'far'): (39.4, 49.6)}      # world positions; front paws held just off the ground
+SIT_FOOT = {'h': 0, 'f': 38}
 
+lerp = lambda a, b, e: a + (b - a) * e
 ang = lambda a, b: math.atan2(b[1] - a[1], b[0] - a[0])
 norm = lambda d: (d + 180) % 360 - 180
 def rot(p, deg, o):
@@ -253,11 +262,12 @@ smooth = lambda u: u * u * (3 - 2 * u)
 def rise_pose(u):
     e = smooth(max(0, (u - .12) / .88)); return PS * (1 - e), e
 def rise_angles(kind, side, u):
-    P, e = rise_pose(u); off = OFF[(kind, side)]; ph = PHASE[(kind, side)]
+    P, e = rise_pose(u); k = 1 - e; off = OFF[(kind, side)]; ph = PHASE[(kind, side)]
     tw, fw = walk_foot(kind, ph); tw = (tw[0] + off[0], tw[1] + off[1]); ts = SIT_ANKLE[(kind, side)]
-    hop = math.sin(math.pi * e) * (.9 if abs(tw[0] - ts[0]) > 2 else .2)
-    t = (ts[0] + (tw[0] - ts[0]) * e, ts[1] + (tw[1] - ts[1]) * e - hop); foot = fw * e
-    if kind == 'h': t = rot(t, -P, FS); foot -= P          # hind legs hang from the tipped trunk
+    hop = math.sin(math.pi * e) * (.9 if kind == 'h' else 0)
+    t = (ts[0] + (tw[0] - ts[0]) * e, ts[1] + (tw[1] - ts[1]) * e - hop); foot = lerp(SIT_FOOT[kind], fw, e)
+    if kind == 'h': t = unpose_pt(t, k); foot -= P          # hind legs hang from the tipped trunk
+    else: d = pose_pt(FS, k); t = (t[0] - d[0] + FS[0], t[1] - d[1] + FS[1])      # front legs hang from the raised shoulder, upright
     A, B = ik(kind, (t[0] - off[0], t[1] - off[1])); return A, B, foot - A - B
 
 def frames(name, fn, n):
@@ -287,23 +297,24 @@ def part(cls, origin, sit, walk, rise=None, idle='', walk_period=W, n=12):
            frames(f'{cls}-walk', walk, n), frames(f'{cls}-up', rise, NR)]
     return out
 sn = lambda u, ph=0: math.sin(2 * math.pi * u - ph)
-lerp = lambda a, b, e: a + (b - a) * e
 sh = f'{FS[0]}px {FS[1]}px'
-css += part('possum-pose', sh, r_(PS), lambda u: 'rotate(0deg)', lambda u: r_(rise_pose(u)[0]), n=1)
+pz = lambda k: f'translate({PT[0]*k:.2f}px, {PT[1]*k:.2f}px) rotate({PS*k:.2f}deg)'
+css += part('possum-pose', f'{HP[0]}px {HP[1]}px', pz(1), lambda u: pz(0), lambda u: pz(1 - rise_pose(u)[1]), n=1)
 css += part('possum-unpose', sh, r_(-PS), lambda u: 'rotate(0deg)', lambda u: r_(-rise_pose(u)[0]), n=1)
 neck_w = lambda u: -1 + 1.6 * sn(u * 2, .6)
 def neck_rise(u):
     e = rise_pose(u)[1]; return r_(lerp(NECK_SIT, neck_w(0), e) + 9 * math.sin(math.pi * smooth(u)) ** 2)
 css += part('possum-neck', '45px 39.4px', r_(NECK_SIT), lambda u: r_(neck_w(u)), neck_rise, idle=f'animation: possum-sniff {S}s ease-in-out infinite;')
 # tail: every piece has a heading (degrees, 0 = pointing forward along the ground, 180 = straight out behind).
-def tail_sit(f):
-    """Sitting: out of the rump, round and down onto the ground, then forward beside the near haunch, tip turned up."""
+def tail_sit(f, curl=0):
+    """Sitting: out of the rump, round and down onto the ground, then forward in front of the near haunch, tip turned up."""
     sl = f * T_LEN
-    if sl < 6.4: return lerp(176, 0, smooth(max(0, (sl - .3) / 6.1)))
-    return -1.5 * (sl - 6.4) / 4 if sl < T_LEN - 3 else -1.5 * (T_LEN - 9.4) / 4 - 34 * ((sl - T_LEN + 3) / 3) ** 1.5
-def tail_walk(i, u): return T_REST[i] + (.8 + 3.4 * i / NT) * sn(u, 2.6 * i / NT)
+    if sl < 5.9: return lerp(176, 0, smooth(max(0, (sl - .3) / 5.6)))
+    if sl < T_LEN - 9: return -1.0 * (sl - 5.9) / 4
+    return -1.0 * (T_LEN - 14.9) / 4 - (215 + curl) * ((sl - T_LEN + 9) / 9) ** 1.25
+def tail_walk(i, u): return T_REST[i] + (.6 + 2.4 * i / NT) * sn(u, 2.6 * i / NT)
 def tail_rise(i, u):
-    e = rise_pose(u)[1]; w = smooth(max(0, min(1, e * 2.1 - 1.1 * (i + .5) / NT)))      # it unrolls from the root outwards
+    e = rise_pose(u)[1]; w = smooth(max(0, min(1, e * 1.5 - .5 * (i + .5) / NT)))      # it lifts from the root outwards
     return lerp(tail_sit((i + .5) / NT), tail_walk(i, 0), w)
 def tail_css():
     out = []
@@ -311,7 +322,11 @@ def tail_css():
         def joint(head, P, i=i):                     # head(i) -> world heading of piece i; P = trunk angle
             return (head(i) - T_REST[i]) - ((head(i - 1) - T_REST[i - 1]) if i else P)
         sit = joint(lambda k: tail_sit((k + .5) / NT), PS); cls = f'possum-t{i}'; o = T_SEG[i][0]
-        out += [f'.an-possum .{cls} {{ transform-origin: {o[0]:.2f}px {o[1]:.2f}px; transform: {r_(sit)}; }}',
+        idle = ''
+        if i >= NT - 6:
+            sit2 = joint(lambda k: tail_sit((k + .5) / NT, 30), PS)
+            idle = f'animation: {cls}-idle {S/2}s ease-in-out infinite;'; out.append(f'@keyframes {cls}-idle {{ 0%, 100% {{ transform: {r_(sit)}; }} 50% {{ transform: {r_(sit2)}; }} }}')
+        out += [f'.an-possum .{cls} {{ transform-origin: {o[0]:.2f}px {o[1]:.2f}px; transform: {r_(sit)}; {idle} }}',
                 f'.moving .an-possum .{cls} {{ animation: {cls}-walk {W}s linear infinite; }}',
                 f'.rising .an-possum .{cls} {{ animation: {cls}-up {RISE}s linear both; }}',
                 f'.settling .an-possum .{cls} {{ animation: {cls}-up {RISE}s linear both reverse; }}',
@@ -361,7 +376,7 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" class="an an-possum" viewBox="
 <ellipse cx="32" cy="57.7" rx="17" ry="1.4" fill="#000" opacity=".42"/>
 <g clip-path="url(#possum-ground)">
 {wrap(f"""
-  {tail_chain(0, 2)}
+  {tail_chain(0, 3)}
   <g transform="translate({OFF[('h','far')][0]} 0)">{leg_hind(True)}</g>
   <g class="possum-unpose"><g transform="translate({OFF[('f','far')][0]} 0)">{leg_front(True)}</g></g>
   <path d="{WBODY}" fill="url(#possum-coat)"/>
@@ -378,13 +393,13 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" class="an an-possum" viewBox="
   <g class="possum-unpose">{leg_front()}</g>
   {fur("M41.8 35 L45.6 36.6 L46 43.4 C45 45.2 43.8 46.4 42.4 47 L41.6 43 C42.4 40.4 42.4 37.6 41.8 35Z", 220, lambda x, y: 128, lambda x, y: (1.4, 2.6), lambda x, y: MIDG + UNDER if jit(y) < 41 else UNDER + BELLY[:2], widths=(.22, .34), opacity=.75, curl=.8)}
   <g class="possum-neck">{head()}</g>""")}
-{wrap(tail_chain(2, NT))}
+{wrap(tail_chain(3, NT))}
 </g></g>
 </svg>
 '''
 (HERE / 'possum.svg').write_text(svg, encoding='utf-8')
 # where the tail joints end up when sitting (to check it lies on the ground, y about 56)
-_p = rot(T_BASE, PS, FS); _pts = [_p]
+_p = pose_pt(T_BASE); _pts = [_p]
 for _i in range(NT):
     _h = math.radians(tail_sit((_i + .5) / NT)); _l = math.dist(T_SEG[_i][0], T_SEG[_i][-1]); _p = (_p[0] + _l * math.cos(_h), _p[1] + _l * math.sin(_h)); _pts.append(_p)
-print(len(svg), 'tail length', round(T_LEN, 1), 'sitting tail:', ' '.join(f'{x:.1f},{y:.1f}' for x, y in _pts))
+print(len(svg), 'tail length', round(T_LEN, 1), 'sit shoulder', pose_pt(FS), 'rump', pose_pt((20, 46.4)), 'sitting tail:', ' '.join(f'{x:.1f},{y:.1f}' for x, y in _pts))

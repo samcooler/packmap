@@ -2,6 +2,8 @@ import { firebaseConfig } from './config.js';
 
 const COLORS = ['#ff5d5d', '#ffa53d', '#ffe14d', '#6be675', '#3dd6d0', '#5aa2ff', '#b18cff', '#ff7ad1'];
 // Painted animal characters: name -> how long its stand-up / take-off clip runs, in ms. Stored as "@name".
+// IDLE: how long each one's resting loop runs, in ms (the loop starts and ends in the plain resting pose).
+const IDLE = { wolf: 9000, dog: 8000, cat: 8000, raccoon: 9000, possum: 8000, moth: 8000, pigeon: 8000, crow: 9000, otter: 9000, snail: 9000 };
 const ANIMALS = { wolf: 1000, dog: 1000, cat: 1000, raccoon: 1000, possum: 1000, moth: 900, pigeon: 1200, crow: 1000, otter: 900, snail: 1100 };
 const EMOJI = ['🐺', '🦊', '🐻', '🐼', '🐯', '🦁', '🐸', '🐙', '🦉', '🦇', '🦄', '🐝', '🦋', '🐢', '🐬', '🦖', '🐧', '🦩', '👽', '🤖', '👻', '💀', '🎃', '🍄', '🌵', '🌈', '🔥', '⚡', '⭐', '🌙', '💎', '🍕', '🎈', '🎧', '🚀'];
 const ICONS = [...Object.keys(ANIMALS).map((a) => `@${a}`), ...EMOJI];
@@ -448,13 +450,21 @@ function renderNow() {
       // Standing up or sitting down: start from the old pose, play the move once, then loop the new pose.
       const move = animal && ly.icon === icon && ly.clip !== clip && (ly.clip === 'sit' && clip === 'walk' ? 'rise' : ly.clip === 'walk' && clip === 'sit' ? 'settle' : '');
       const shown = move ? ly.clip : clip;
+      const sat = ly.sat; if (shown === 'sit') { if (!move) ly.sat = performance.now(); } else ly.sat = 0;
       ly.icon = icon; ly.clip = clip;
       const cls = `pin ${mo.state}${st.fresh ? '' : ' away'}${self ? ' self' : ''}${selected === uid ? ' sel' : ''}${ly.left ? ' left' : ''}`;
       ly.marker.setIcon(L.divIcon({
         className: 'pin-wrap', iconSize: [0, 0],
         html: `<div class="${cls}" style="--c:${color}">${mo.state === 'moving' ? `<i class="hd" style="--h:${mo.heading}deg"></i>` : ''}<span class="av"><span>${iconHtml(icon, shown)}</span></span><span class="lbl">${esc(self ? 'You' : name)}${ago ? ` · ${esc(ago)}` : ''}</span></div>`,
       }));
-      if (move) playMove(ly.marker.getElement()?.querySelector('img.an'), animal, move, `animals/${animal}-${clip}.webp`);
+      if (move) {
+        const img = ly.marker.getElement()?.querySelector('img.an'), then = `animals/${animal}-${clip}.webp`;
+        // The resting loop may be mid-howl or mid-groom. If it comes back to its plain pose soon, wait for that,
+        // so standing up does not start with a jump. (A redrawn pin restarts its loop, so this is a best guess.)
+        const left = move === 'rise' && sat ? IDLE[animal] - ((performance.now() - sat) % IDLE[animal]) : 0;
+        if (left > 0 && left < 3000) setTimeout(() => playMove(img, animal, move, then), left);
+        else playMove(img, animal, move, then);
+      }
       ly.marker.setZIndexOffset(self ? 1000 : st.fresh ? 500 : 0);
       ly.line.setStyle({ color, opacity: st.fresh ? .75 : .5 });
     }
@@ -818,7 +828,13 @@ function locationFailed(err) {
   // Demo mode, or ?fake in the address (for testing on a computer): wander around a made-up spot.
   if ((store.demo || new URLSearchParams(location.search).has('fake')) && !pos && !fakeTimer) {
     let la = 37.8087, lo = -122.4098;
-    const tick = () => { la += (Math.random() - .4) * 0.00008; lo += (Math.random() - .5) * 0.00008; onPosition(la, lo, 12); };
+    // ?fake=walk: stride west for a minute, stand for a minute, and so on (to watch the characters change pose).
+    const stride = new URLSearchParams(location.search).get('fake') === 'walk'; let n = 0;
+    const tick = () => {
+      if (stride) { if (Math.floor(n++ / 20) % 2 === 0) lo -= 0.00012; }
+      else { la += (Math.random() - .4) * 0.00008; lo += (Math.random() - .5) * 0.00008; }
+      onPosition(la, lo, 12);
+    };
     tick(); fakeTimer = setInterval(tick, 3000);
     banner('gps', null); banner('fake', 'No location access, so your dot is simulated');
     return;

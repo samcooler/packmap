@@ -29,7 +29,7 @@ F_UP = "M44 35 C41.2 34.6 38 36.8 36.5 39.6 C36.2 41.4 37.6 42.5 39.5 42.2 C41.8
 F_FORE = "M36 40.6 C35.6 38 35.7 35.4 36 33.7 C36.3 32.4 38.3 32.2 39 33.2 C39.6 35.6 40.6 38.2 41.2 40.6 C39.8 42.3 37.1 42.3 36.2 40.6Z"
 # The head is drawn as a left-facing profile about (0,0) and then turned muzzle-up: the otter lies on its back.
 HEADL = "M6.4 -2.6 C5.2 -4.8 2.6 -5.8 0 -5.6 C-2 -5.4 -3.7 -4.6 -4.9 -3.4 C-5.7 -2.8 -6.6 -2.1 -7 -1.3 C-7.3 -.4 -7.1 .6 -6.6 1.3 C-6.4 2.2 -5.7 3 -4.7 3.5 C-3 4.6 -.6 5.2 2 5.4 C4 5.6 6.2 5.2 7.4 4.2Z"
-HEAD_AT, HEAD_TURN = (50.3, 31.9), 100
+HEAD_AT, HEAD_TURN = (50.4, 31.2), 100
 
 
 def clumps(d, n, flow, length, pal, base=(.5, 1.0), opacity=.85, hl=None, hl_op=.6, rnd=R):
@@ -52,6 +52,21 @@ def clumps(d, n, flow, length, pal, base=(.5, 1.0), opacity=.85, hl=None, hl_op=
     out = "".join(f'<path d="{"".join(v)}" fill="{c}" fill-opacity="{opacity}"/>' for c, v in groups.items())
     out += "".join(f'<path d="{"".join(v)}" fill="none" stroke="{c}" stroke-opacity="{hl_op}" stroke-width=".16" stroke-linecap="round"/>' for c, v in lines.items())
     return out
+
+
+def clipx(d, lo=None, hi=None):
+    """The part of path d with lo <= x <= hi, as a polygon path (the torso is two segments that share one coat)."""
+    poly = flatten(d)
+    for edge, keep in ((lo, lambda x, e: x >= e), (hi, lambda x, e: x <= e)):
+        if edge is None: continue
+        out = []
+        for i, (x1, y1) in enumerate(poly):
+            x0, y0 = poly[i - 1]
+            if keep(x0, edge) != keep(x1, edge):
+                u = (edge - x0) / (x1 - x0); out.append((edge, y0 + (y1 - y0) * u))
+            if keep(x1, edge): out.append((x1, y1))
+        poly = out
+    return "M" + " L".join(f"{x:.2f} {y:.2f}" for x, y in poly) + "Z"
 
 
 # ---------- coat ----------
@@ -105,7 +120,7 @@ def head():
   </g>
   <path d="M-3.75 -1.8 C-3.3 -2.75 -2.1 -2.8 -1.65 -1.9" fill="none" stroke="#3a2a20" stroke-width=".28" stroke-linecap="round"/>
   <path d="M-6.9 -1.5 C-6.4 -2.4 -5.6 -3 -4.8 -3.5 M-6.6 1.4 C-6.3 2.3 -5.6 3.1 -4.6 3.6" fill="none" stroke="{RIM}" stroke-opacity=".7" stroke-width=".3" stroke-linecap="round"/>'''
-HEAD = f'<g transform="translate({HEAD_AT[0]} {HEAD_AT[1]}) rotate({HEAD_TURN}) scale(.9)">' + head() + '</g>'
+HEAD = f'<g transform="translate({HEAD_AT[0]} {HEAD_AT[1]}) rotate({HEAD_TURN})">' + head() + '</g>'
 
 
 def flipper(far=False):
@@ -125,14 +140,14 @@ def flipper(far=False):
         <path d="{claws}" fill="none" stroke="#0a0606" stroke-width=".32" stroke-linecap="round"/>
         <path d="M17 40 C14.4 39.1 11.4 37.8 8.8 37.1 L7.3 37.2" fill="none" stroke="{RIM}" stroke-opacity="{.25 if far else .45}" stroke-width=".24" stroke-linecap="round"/>
         <path d="M8 38.8 L6.5 39.3 M7.4 40.6 L6.2 41.5 M7.3 42.5 L6.4 43.7 M7.7 44.5 L7.5 45.8" fill="none" stroke="{RIM}" stroke-opacity="{.25 if far else .5}" stroke-width=".24" stroke-linecap="round"/>
-      </g></g>'''
+      </g></g></g>'''
 
 
 def arm(far=False):
     c = 'f' if far else 'n'
     if far:
-        f = lambda d, n, a: fur(d, int(n * .7), a, lambda x, y: (.9, 1.8), far_pal, widths=(.24, .36), opacity=.72)
-        g = "url(#otter-farg)"; toes = "#57463c"; rim = .3
+        f = lambda d, n, a: fur(d, int(n * .8), a, lambda x, y: (.9, 1.8), lambda x, y: ["#2a1c16", "#352419", "#412d21", "#4d382a", "#5a4434"], widths=(.24, .36), opacity=.72)
+        g = "url(#otter-farg)"; toes = "#7a6654"; rim = .55
     else:
         f = lambda d, n, a: fur(d, n, a, lambda x, y: (.9, 2.0), lambda x, y: (LIT if jit(y, .8) < 36 else BROWN[1:]), widths=(.24, .36), opacity=.75)
         g = "url(#otter-limb)"; toes = "#9a846c"; rim = .7
@@ -145,39 +160,61 @@ def arm(far=False):
         <path d="M36.7 34.4 C37.2 34.9 38 34.9 38.6 34.4" fill="none" stroke="#0c0808" stroke-opacity=".8" stroke-width=".5" stroke-linecap="round"/>
         <path d="M37 32.5 l-.1 -.45 M37.9 32.3 l0 -.45 M38.8 32.7 l.15 -.4" fill="none" stroke="#0a0606" stroke-width=".22" stroke-linecap="round"/>
         <path d="M35.9 36 C35.6 34.6 35.8 33.4 36.4 32.7 C37 32.1 38.2 32.1 38.9 32.8" fill="none" stroke="{RIM}" stroke-opacity="{rim * .6}" stroke-width=".2" stroke-linecap="round"/>
-      </g></g>'''
+        <g class="otter-pads"><ellipse cx="37.55" cy="34.25" rx="1.15" ry=".8" fill="#14080b"/>
+          <path d="M36.45 33.2 h.01 M37.2 32.85 h.01 M38 32.85 h.01 M38.75 33.25 h.01" stroke="#14080b" stroke-width=".66" stroke-linecap="round"/>
+          <path d="M36.9 34 q.6 -.4 1.3 0 M36.4 33.05 h.01 M37.15 32.7 h.01 M37.95 32.7 h.01 M38.7 33.1 h.01" fill="none" stroke="#7b5a60" stroke-opacity=".8" stroke-width=".2" stroke-linecap="round"/></g>
+      </g></g></g>'''
 
 
 def tail():
     f = lambda d, n: fur(d, n, lambda x, y: 180 - (y - 42.6) * 4, lambda x, y: (1.2, 2.4), lambda x, y: (LIT[:5] if jit(y, .6) < 41.3 else BROWN if y < 43.4 else DARK), widths=(.26, .38), opacity=.72)
-    return f'''<g class="otter-ta"><path d="{TAIL_A}" fill="url(#otter-limb)"/>{f(TAIL_A, 420)}
+    return f'''<g class="otter-ta"><g transform="translate(21 0) scale(.6 1) translate(-21 0)"><path d="{TAIL_A}" fill="url(#otter-limb)"/>{f(TAIL_A, 420)}
       {clumps(TAIL_A, 30, lambda x, y: 182, lambda x, y: (1.6, 2.8), lambda x, y: DARK[:3], opacity=.7, hl=lambda x, y: "#a08a70" if y < 42 else None)}
       <path d="M20.6 39.9 C17.4 39.6 14 39.9 10.8 40.7" fill="none" stroke="{RIM}" stroke-opacity=".5" stroke-width=".3" stroke-linecap="round"/>
       <g class="otter-tb"><path d="{TAIL_B}" fill="url(#otter-limb)"/>{f(TAIL_B, 300)}
         {clumps(TAIL_B, 16, lambda x, y: 182, lambda x, y: (1.2, 2.2), lambda x, y: DARK[:3], opacity=.7)}
         <path d="M11.8 40.4 C9 41 6.4 41.8 4.8 42.7" fill="none" stroke="{RIM}" stroke-opacity=".5" stroke-width=".3" stroke-linecap="round"/>
-      </g></g>'''
+      </g></g></g>'''
 
 
 # ---------- water ----------
 def ripples(period, copies, n, ylo, yhi, lmin, lmax, seed):
-    r = random.Random(seed); base = []
+    """Irregular moonlit dashes that repeat every `period` units (so a drift of one period loops seamlessly)."""
+    r = random.Random(seed); groups = {}
     for _ in range(n):
         x = r.uniform(0, period); y = r.uniform(ylo, yhi); k = (y - ylo) / (yhi - ylo)
-        L = r.uniform(lmin, lmax) * (.6 + .8 * k); h = r.uniform(.15, .4) * (.5 + k)
-        base.append((x, y, L, h, r.random()))
-    bright, dim = [], []
-    for c in range(-1, copies):
-        for x, y, L, h, b in base:
-            s = f"M{x + c * period:.1f} {y:.1f}q{L / 2:.1f} {-h:.2f} {L:.1f} 0"
-            (bright if b > .72 else dim).append(s)
-    return bright, dim
-FB, FD = ripples(16, 6, 13, 45.4, 66.5, 1.4, 6.5, 7)
-BB, BD = ripples(8, 10, 5, 38.6, 42.4, 1.2, 2.6, 3)
-wavy = "M-20 43.1 " + " ".join(f"C{x + 1.3:.1f} 42.75 {x + 2.7:.1f} 42.75 {x + 4:.1f} 43.1 C{x + 5.3:.1f} 43.45 {x + 6.7:.1f} 43.45 {x + 8:.1f} 43.1" for x in range(-20, 84, 8)) + " L84 72 L-20 72Z"
+        L = min(lmax, lmin * math.exp(r.uniform(0, 1.7))) * (.7 + .6 * k); h = r.uniform(.1, .5) * (.5 + k); t = r.uniform(-.25, .25)
+        kind = r.random()
+        if kind < .3:   d = f"q{L * .3:.1f} {-h:.2f} {L * .55:.1f} {t * .5:.2f}q{L * .2:.1f} {h * .6:.2f} {L * .45:.1f} {t * .5:.2f}"
+        elif kind < .5: d = f"q{L * .5:.1f} {-h:.2f} {L:.1f} {t:.2f}m{-L * .7:.1f} {.5 + .5 * k:.2f}q{L * .2:.1f} {-h * .5:.2f} {L * .45:.1f} 0"
+        else:           d = f"q{L * r.uniform(.3, .7):.1f} {-h:.2f} {L:.1f} {t:.2f}"
+        key = r.choice([("#8fb9dc", .22, .2), ("#8fb9dc", .36, .26), ("#a9cdec", .3, .34), (RIM, .6, .24), (RIM, .45, .18)])
+        for c in range(-1, copies):
+            groups.setdefault(key, []).append(f"M{x + c * period:.1f} {y:.1f}{d}")
+    return "".join(f'<path d="{"".join(v)}" fill="none" stroke="{col}" stroke-opacity="{op}" stroke-width="{w}" stroke-linecap="round"/>' for (col, op, w), v in groups.items())
+RIP_FAR = ripples(8, 11, 6, 38.4, 42.6, .8, 2.6, 3)
+RIP_MID = ripples(16, 6, 12, 44.6, 52, 1.0, 6, 7)
+RIP_NEAR = ripples(24, 4, 12, 52, 63.5, 1.4, 8, 11)
+def surface(seed=5):
+    """The near water's top edge: uneven little swells; plus wavelets that lap up over the otter's side."""
+    r = random.Random(seed); x = -20.0; d = "M-20 43.1"
+    while x < 84:
+        w = r.uniform(2.2, 5.5); h = r.uniform(.25, .7) * r.choice((-1, 1)); x += w
+        d += f"q{w / 2:.1f} {h:.2f} {w:.1f} 0"
+    d += "L84 72 L-20 72Z"
+    lap, crest, glint = [], [], []
+    for _ in range(11):
+        x0 = r.uniform(11, 53); w = r.uniform(2.6, 6); h = r.uniform(.9, 1.7); y0 = 43.4
+        lap.append(f"M{x0:.1f} {y0}q{w * .45:.1f} {-h:.2f} {w:.1f} 0q{-w * .5:.1f} .6 {-w:.1f} 0Z")
+        crest.append(f"M{x0 + w * .12:.1f} {y0 - h * .2:.2f}q{w * .33:.1f} {-h * .62:.2f} {w * .7:.1f} {-h * .05:.2f}")
+    for _ in range(26):
+        x0 = r.uniform(12, 54); glint.append(f"M{x0:.1f} {r.uniform(42.5, 43.5):.1f}l{r.uniform(-1.2, -.4):.1f} {r.uniform(-.7, -.2):.1f}")
+    return d, "".join(lap), "".join(crest), "".join(glint)
+SURF, LAP, CREST, GLINT = surface()
 
 # ---------- rig: joint angles ----------
 W, S, RISE = 1.2, 9, 0.9
+SCALE, OX, OY = 1.18, -7.1, -8.7        # the whole scene is drawn 1.18x: canvas = SCALE * local + (OX, OY)
 T = lambda a=0, x=0, y=0: f'translate({round(x, 2) + 0:.2f}px, {round(y, 2) + 0:.2f}px) rotate({round(a, 2) + 0:.2f}deg)'
 def wave(fn, n=12):
     """Keyframes sampling fn(phase 0..1) -> transform string."""
@@ -189,23 +226,25 @@ def groom(rest, up, rub=0, flip=1):
     for i, p in enumerate((65, 68, 71, 74, 77, 80)):
         k.append((p, up + rub * flip * (1 if i % 2 == 0 else -1)))
     return k + [(83, up), (91, rest), (100, rest)]
-
+NR = T(12, 0, 1)      # neck at rest: head lolled back
 PARTS = {   # class: origin, rest transform, moving keyframes (or one static transform), idle (period, keyframes) or None
-  'pose':  ((30, 43), T(-3, 0, 1.1), T(0), None),
-  'bob':   ((30, 43), T(0), wave(lambda u: T(.9 * sn(u), 0, -.35 * sn(u + .15))), (3, [(0, T(0)), (50, T(.5, 0, .4)), (100, T(0))])),
+  'pose':  ((30, 43), T(0, -3.4, 2.4), T(0, 0, 2.6), None),
+  'bob':   ((30, 43), T(0), wave(lambda u: T(.5 * sn(u), 0, -.4 * sn(u + .15))), (3, [(0, T(0)), (50, T(.4, 0, .4)), (100, T(0))])),
   'roll':  ((30, 44), T(0), T(0), (9, [(0, T(0)), (14, T(0)), (22, T(-4, 0, .5)), (31, T(2.5, 0, -.2)), (40, T(0)), (100, T(0))])),
-  'ta':    ((20.5, 42.8), T(-17), wave(lambda u: T(-4 + 7 * sn(u + .25))), (4.5, [(0, T(-17)), (50, T(-12)), (100, T(-17))])),
-  'tb':    ((11.4, 42.8), T(-6), wave(lambda u: T(11 * sn(u + .05))), (4.5, [(0, T(-6)), (60, T(2)), (100, T(-6))])),
-  'ha-n':  ((22, 41.5), T(54), wave(lambda u: T(5 + 6 * sn(u))), None),
-  'hb-n':  ((16.2, 41.7), T(32), wave(lambda u: T(2 + 15 * sn(u - .2))), (3, [(0, T(32)), (50, T(22)), (100, T(32))])),
-  'ha-f':  ((22, 41.5), T(44), wave(lambda u: T(5 + 6 * sn(u + .5))), None),
-  'hb-f':  ((16.2, 41.7), T(46), wave(lambda u: T(2 + 15 * sn(u + .3))), (4.5, [(0, T(46)), (40, T(56)), (100, T(46))])),
+  'front': ((30.2, 47), T(-10), wave(lambda u: T(-17 + .9 * sn(u + .5))), None),      # chest and head: raised
+  'rear':  ((30.2, 47), T(10), wave(lambda u: T(2 + 1.4 * sn(u))), None),             # hips: a relaxed banana at rest
+  'ta':    ((21, 42.8), T(-48), wave(lambda u: T(-25 + 9 * sn(u + .25))), (4.5, [(0, T(-48)), (50, T(-40)), (100, T(-48))])),
+  'tb':    ((11.4, 42.8), T(-8), wave(lambda u: T(-6 + 13 * sn(u + .05))), (4.5, [(0, T(-8)), (60, T(2)), (100, T(-8))])),
+  'ha-n':  ((22, 41.5), T(44), wave(lambda u: T(-12 + 9 * sn(u))), None),
+  'hb-n':  ((16.2, 41.7), T(32), wave(lambda u: T(-3 + 28 * sn(u - .2))), (3, [(0, T(32)), (50, T(22)), (100, T(32))])),
+  'ha-f':  ((22, 41.5), T(33), wave(lambda u: T(-12 + 9 * sn(u + .5))), None),
+  'hb-f':  ((16.2, 41.7), T(47), wave(lambda u: T(-3 + 28 * sn(u + .3))), (4.5, [(0, T(47)), (40, T(57)), (100, T(47))])),
   'fa-n':  ((42.6, 37), T(0), T(0), (9, [(p, T(a)) for p, a in groom(0, 104)])),
   'fb-n':  ((38.4, 40.4), T(0), T(0), (9, [(p, T(a)) for p, a in groom(0, -24, 9)])),
   'fa-f':  ((42.6, 37), T(0), T(0), (9, [(p, T(a)) for p, a in groom(0, 98)])),
   'fb-f':  ((38.4, 40.4), T(0), T(0), (9, [(p, T(a)) for p, a in groom(0, -14, 9, -1)])),
-  'neck':  ((48.6, 37), T(7, 0, 1.5), wave(lambda u: T(-1.6 * sn(u + .1), 0, 0)),
-            (9, [(0, T(7, 0, 1.5)), (54, T(7, 0, 1.5)), (62, T(-2, 0, .6)), (68, T(0, 0, .6)), (74, T(-3, 0, .6)), (80, T(0, 0, .6)), (84, T(-2, 0, .6)), (92, T(7, 0, 1.5)), (100, T(7, 0, 1.5))])),
+  'neck':  ((49.5, 36.5), NR, wave(lambda u: T(57 - 2 * sn(u + .1), 1, 0)),       # swimming: muzzle turned to look ahead
+            (9, [(0, NR), (54, NR), (62, T(3, 0, .4)), (68, T(5, 0, .4)), (74, T(2, 0, .4)), (80, T(5, 0, .4)), (84, T(3, 0, .4)), (92, NR), (100, NR)])),
 }
 css = ['.an-otter * { transform-box: view-box; }']
 kfs = lambda name, frames: f'@keyframes {name} {{ ' + ' '.join(f'{p}% {{ transform: {t}; }}' for p, t in frames) + ' }'
@@ -225,27 +264,47 @@ for cls, ((ox, oy), rest, mv, idle) in PARTS.items():
     css.append(f'.rising {sel} {{ animation: otter-{cls}-up {RISE}s ease-in-out both; }}')
     css.append(f'.settling {sel} {{ animation: otter-{cls}-up {RISE}s ease-in-out both reverse; }}')
     css.append(kfs(f'otter-{cls}-up', [(0, rest), (100, mv0)]))
+
+# A splash where a flipper breaks the surface: once per beat (the flippers alternate, so twice per cycle).
+def splash(p):
+    """State at progress p of one beat: opacity, drift, scale."""
+    if p < .15: u = p / .15; return u, 0, .5 + .4 * u, .5 + .5 * u
+    u = (p - .15) / .85; return 1 - u, -3.2 * u, .9 + .7 * u, 1 - .45 * u
+sp = lambda p: 'opacity: {:.3f}; transform: translate({:.2f}px, 0px) scale({:.3f}, {:.3f});'.format(*splash(p))
+P0 = .1          # the near flipper tops out at .45 of the cycle, so at t=0 a splash is a tenth of the way in
 css.append(f"""
   .an-otter .otter-breathe {{ transform-origin: 34px 45px; animation: otter-breathe 3s ease-in-out infinite; }}
   .moving .an-otter .otter-breathe, .rising .an-otter .otter-breathe, .settling .an-otter .otter-breathe {{ animation: none; }}
   @keyframes otter-breathe {{ 0%, 100% {{ transform: scale(1, 1); }} 50% {{ transform: scale(1.006, 1.035); }} }}
   .an-otter .otter-blink {{ transform-origin: -2.7px -1.75px; animation: otter-blink 4.5s linear infinite; }}
   @keyframes otter-blink {{ 0%, 40%, 44%, 100% {{ transform: scaleY(1); }} 42% {{ transform: scaleY(.1); }} }}
+  .an-otter .otter-pads {{ opacity: 0; animation: otter-pads 9s linear infinite; }}
+  .moving .an-otter .otter-pads, .rising .an-otter .otter-pads, .settling .an-otter .otter-pads {{ animation: none; }}
+  @keyframes otter-pads {{ 0%, 56%, 90%, 100% {{ opacity: 0; }} 62%, 84% {{ opacity: 1; }} }}
   .an-otter .otter-flow {{ animation: otter-lap 3s ease-in-out infinite; }}
+  .an-otter .otter-flown {{ animation: otter-lap 4.5s ease-in-out infinite; }}
   .an-otter .otter-flowb {{ animation: otter-lap 4.5s ease-in-out infinite; }}
   .moving .an-otter .otter-flow {{ animation: otter-flow {W}s linear infinite; }}
+  .moving .an-otter .otter-flown {{ animation: otter-flown {W}s linear infinite; }}
   .moving .an-otter .otter-flowb {{ animation: otter-flowb {W}s linear infinite; }}
-  .rising .an-otter .otter-flow, .settling .an-otter .otter-flow, .rising .an-otter .otter-flowb, .settling .an-otter .otter-flowb {{ animation: none; }}
+  .rising .an-otter .otter-flow, .settling .an-otter .otter-flow, .rising .an-otter .otter-flowb, .settling .an-otter .otter-flowb, .rising .an-otter .otter-flown, .settling .an-otter .otter-flown {{ animation: none; }}
   @keyframes otter-lap {{ 0%, 100% {{ transform: translateX(0px); }} 50% {{ transform: translateX(1.4px); }} }}
   @keyframes otter-flow {{ from {{ transform: translateX(0px); }} to {{ transform: translateX(-16px); }} }}
+  @keyframes otter-flown {{ from {{ transform: translateX(0px); }} to {{ transform: translateX(-24px); }} }}
   @keyframes otter-flowb {{ from {{ transform: translateX(0px); }} to {{ transform: translateX(-8px); }} }}
-  .an-otter .otter-bow {{ opacity: 0; transform-origin: 53px 43.4px; }}
+  .an-otter .otter-bow {{ opacity: 0; transform-origin: 47px 43.4px; }}
   .moving .an-otter .otter-bow {{ opacity: 1; animation: otter-bow {W / 2}s ease-in-out infinite; }}
   .rising .an-otter .otter-bow {{ animation: otter-bow-up {RISE}s ease-in-out both; }}
   .settling .an-otter .otter-bow {{ animation: otter-bow-up {RISE}s ease-in-out both reverse; }}
   @keyframes otter-bow {{ 0%, 100% {{ transform: scale(1, 1); }} 50% {{ transform: scale(1.07, 1.3); }} }}
   @keyframes otter-bow-up {{ 0%, 30% {{ opacity: 0; }} 100% {{ opacity: 1; }} }}
-  .an-otter .otter-rings {{ opacity: 1; transform-origin: 30px 44.5px; animation: otter-rings 3s ease-in-out infinite; }}
+  .an-otter .otter-splash {{ opacity: 0; transform-origin: 12px 43.3px; }}
+  .moving .an-otter .otter-splash {{ animation: otter-splash {W / 2}s linear infinite; animation-delay: -{P0 * W / 2:.3f}s; }}
+  .rising .an-otter .otter-splash {{ animation: otter-splash-up {RISE}s linear both; }}
+  .settling .an-otter .otter-splash {{ animation: otter-splash-up {RISE}s linear both reverse; }}
+  @keyframes otter-splash {{ 0% {{ {sp(0)} }} 15% {{ {sp(.15)} }} 100% {{ {sp(1)} }} }}
+  @keyframes otter-splash-up {{ 0%, 85% {{ {sp(0)} }} 100% {{ {sp(P0)} }} }}
+  .an-otter .otter-rings {{ opacity: 1; transform-origin: 28px 44.5px; animation: otter-rings 3s ease-in-out infinite; }}
   .moving .an-otter .otter-rings {{ opacity: 0; animation: none; }}
   .rising .an-otter .otter-rings {{ animation: otter-rings-up {RISE}s ease-in-out both; }}
   .settling .an-otter .otter-rings {{ animation: otter-rings-up {RISE}s ease-in-out both reverse; }}
@@ -253,69 +312,88 @@ css.append(f"""
   @keyframes otter-rings-up {{ 0% {{ opacity: 1; }} 60%, 100% {{ opacity: 0; }} }}""")
 CSS = '\n  '.join(css)
 
-rp = lambda ds, col, op, w: f'<path d="{"".join(ds)}" fill="none" stroke="{col}" stroke-opacity="{op}" stroke-width="{w}" stroke-linecap="round"/>'
-svg = f'''<svg xmlns="http://www.w3.org/2000/svg" class="an an-otter" viewBox="0 0 64 64" data-walk="{W}" data-sit="{S}" data-rise="{RISE}">
-<defs>
-  <linearGradient id="otter-coat" gradientUnits="userSpaceOnUse" x1="0" y1="33" x2="0" y2="48"><stop offset="0" stop-color="#6b513e"/><stop offset=".3" stop-color="#46301f"/><stop offset=".7" stop-color="#24160f"/><stop offset="1" stop-color="#120b09"/></linearGradient>
-  <linearGradient id="otter-limb" gradientUnits="userSpaceOnUse" x1="0" y1="33" x2="0" y2="46"><stop offset="0" stop-color="#6e543f"/><stop offset=".45" stop-color="#412c1f"/><stop offset="1" stop-color="#170e0b"/></linearGradient>
-  <linearGradient id="otter-farg" gradientUnits="userSpaceOnUse" x1="0" y1="33" x2="0" y2="46"><stop offset="0" stop-color="#3a2d28"/><stop offset=".5" stop-color="#231815"/><stop offset="1" stop-color="#100a09"/></linearGradient>
-  <linearGradient id="otter-face" gradientUnits="userSpaceOnUse" x1="-7" y1="0" x2="7.4" y2="0"><stop offset="0" stop-color="#e2d7c0"/><stop offset=".45" stop-color="#bfae92"/><stop offset=".8" stop-color="#8a7560"/><stop offset="1" stop-color="#5b4636"/></linearGradient>
-  <linearGradient id="otter-sea" gradientUnits="userSpaceOnUse" x1="0" y1="35" x2="0" y2="68"><stop offset="0" stop-color="#1b4a63" stop-opacity="0"/><stop offset=".08" stop-color="#1a4862" stop-opacity=".35"/><stop offset=".17" stop-color="#17425c" stop-opacity=".85"/><stop offset=".26" stop-color="#103450"/><stop offset=".6" stop-color="#0b2140"/><stop offset="1" stop-color="#0a1632"/></linearGradient>
-  <linearGradient id="otter-over" gradientUnits="userSpaceOnUse" x1="0" y1="42.6" x2="0" y2="51"><stop offset="0" stop-color="#17486a" stop-opacity=".42"/><stop offset=".4" stop-color="#103655" stop-opacity=".78"/><stop offset="1" stop-color="#0c2442" stop-opacity=".97"/></linearGradient>
-  <radialGradient id="otter-fade" gradientUnits="userSpaceOnUse" cx="32" cy="41" r="36"><stop offset=".8" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient>
-  <radialGradient id="otter-glow" gradientUnits="userSpaceOnUse" cx="34" cy="43" r="22" gradientTransform="translate(0 34.4) scale(1 .2)"><stop offset="0" stop-color="#7fb2d8" stop-opacity=".42"/><stop offset="1" stop-color="#7fb2d8" stop-opacity="0"/></radialGradient>
-  <mask id="otter-mask" maskUnits="userSpaceOnUse" x="-4" y="30" width="72" height="42"><rect x="-4" y="30" width="72" height="42" fill="url(#otter-fade)"/></mask>
-  <filter id="otter-soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation=".9"/></filter>
-  <clipPath id="otter-tclip"><path d="{TORSO}"/></clipPath>
-</defs>
-<style>
-  {CSS}
-</style>
-<!-- An adult sea otter on its back at the water surface, head right. One rig, posed by the wrapper's class. -->
-<g transform="translate(0 -3.5)">
-<g mask="url(#otter-mask)">
-  <rect x="-4" y="35" width="72" height="36" fill="url(#otter-sea)"/>
-  <rect x="-4" y="36" width="72" height="14" fill="url(#otter-glow)"/>
-  <g class="otter-flowb">{rp(BD, "#8fb9dc", .4, .22)}{rp(BB, RIM, .6, .24)}</g>
-</g>
-<g class="otter-pose"><g class="otter-bob"><g class="otter-roll">
-  {tail()}
-  <g transform="translate(2.8 -.5)">{flipper(True)}</g>
-  <g class="otter-breathe">
-  <g transform="translate(2.4 -.5)">{arm(True)}</g>
-  <path d="{TORSO}" fill="url(#otter-coat)"/>
-  <g clip-path="url(#otter-tclip)">
+# ---------- the torso: two segments (hips, chest) sharing one coat, hinged low on the back ----------
+TOPBAND = "M18.4 39.2 C21 36 24.5 34.8 27.5 34.3 C32.5 33.6 37 33.4 41 33.3 C43 33.1 45 33.2 46.4 33.9 L46.2 34.9 C44.6 34.3 43 34.2 41.2 34.4 C37 34.5 32.5 34.7 27.6 35.4 C24.6 35.9 21.4 37.4 19 40Z"
+def torso(seg):
+    lo, hi = (None, 32) if seg == 'r' else (28.6, None)
+    d = clipx(TORSO, lo, hi); band = clipx(TOPBAND, lo, hi); k = (hi - 17) / 35.6 if hi else (52.6 - lo) / 35.6
+    return f'''<path d="{d}" fill="url(#otter-coat)"/>
+  <g clip-path="url(#otter-tclip{seg})">
     <ellipse cx="30" cy="35.4" rx="13" ry="2" fill="#94795f" opacity=".7" filter="url(#otter-soft)"/>
     <ellipse cx="49" cy="37.4" rx="4.6" ry="4" fill="#a8977c" opacity=".85" filter="url(#otter-soft)"/>
     <ellipse cx="44" cy="35.6" rx="3.4" ry="2.2" fill="#84705a" opacity=".7" filter="url(#otter-soft)"/>
     <ellipse cx="32" cy="46.6" rx="16" ry="2.4" fill="#0b0707" opacity=".7" filter="url(#otter-soft)"/>
   </g>
-  {fur(TORSO, 3000, torso_flow, torso_len, torso_pal, widths=(.28, .42), opacity=.68)}
-  {clumps(TORSO, 330, torso_flow, lambda x, y: (1.8, 3.4), lambda x, y: (["#5b4636", "#4a382b", "#6b5642"] if x > 44.5 else DARK[:4]), base=(.5, 1.0), opacity=.72, hl=lambda x, y: (RIM if y < 37.2 and R.random() < .5 else "#b09a80" if y < 40.5 else None), hl_op=.6)}
-  {clumps("M18.4 39.2 C21 36 24.5 34.8 27.5 34.3 C32.5 33.6 37 33.4 41 33.3 C43 33.1 45 33.2 46.4 33.9 L46.2 34.9 C44.6 34.3 43 34.2 41.2 34.4 C37 34.5 32.5 34.7 27.6 35.4 C24.6 35.9 21.4 37.4 19 40Z", 80, lambda x, y: 214, lambda x, y: (1.3, 2.4), lambda x, y: LIT[:4] if x < 42 else GRIZ[:4], base=(.45, .85), opacity=.92, hl=lambda x, y: RIM, hl_op=.8)}
-  {fur("M19 39.4 C21.4 36.4 24.6 35 27.6 34.5 C32.5 33.8 37 33.5 41 33.4 L41 34.3 C37 34.4 32.5 34.7 27.6 35.4 C24.6 35.9 21.6 37.4 19.6 40Z", 110, lambda x, y: 196, lambda x, y: (1.2, 2.4), lambda x, y: [RIM, "#aab6d6", "#b9a890"], widths=(.2, .3), opacity=.55)}
-  <g class="otter-neck">{HEAD}</g>
-  {fur("M42.6 33.6 L46.6 33 L49.4 35.4 L50 39 L46.6 41.4 L43.4 38.6Z", 260, lambda x, y: 150 - (y - 36) * 4, lambda x, y: (1.4, 2.8), lambda x, y: (BUFF[:4] + GRIZ if jit(x, 1) > 46.4 else GRIZ + BROWN[3:5]), widths=(.24, .36), opacity=.75, curl=.6)}
-  {clumps("M43.4 34 L46.6 33.4 L49 35.6 L49.4 38.6 L46.6 40.6 L44 38.4Z", 26, lambda x, y: 152, lambda x, y: (1.6, 2.8), lambda x, y: GRIZ[:3] + BUFF[:2], base=(.4, .8), opacity=.8, hl=lambda x, y: "#f1e9d8", hl_op=.5)}
-  {arm()}
+  {fur(d, int(3300 * k), torso_flow, torso_len, torso_pal, widths=(.28, .42), opacity=.68)}
+  {clumps(d, int(360 * k), torso_flow, lambda x, y: (1.8, 3.4), lambda x, y: (["#5b4636", "#4a382b", "#6b5642"] if x > 44.5 else DARK[:4]), base=(.5, 1.0), opacity=.72, hl=lambda x, y: (RIM if y < 37.2 and R.random() < .5 else "#b09a80" if y < 40.5 else None), hl_op=.6)}
+  {clumps(band, int(90 * k), lambda x, y: 214, lambda x, y: (1.3, 2.4), lambda x, y: LIT[:4] if x < 42 else GRIZ[:4], base=(.45, .85), opacity=.92, hl=lambda x, y: RIM, hl_op=.8)}
+  {fur(band, int(120 * k), lambda x, y: 196, lambda x, y: (1.2, 2.4), lambda x, y: [RIM, "#aab6d6", "#b9a890"], widths=(.2, .3), opacity=.55)}'''
+
+MX, MY, MR = (32 - OX) / SCALE, (41 - OY) / SCALE, 36 / SCALE
+svg = f'''<svg xmlns="http://www.w3.org/2000/svg" class="an an-otter" viewBox="0 0 64 64" data-walk="{W}" data-sit="{S}" data-rise="{RISE}">
+<defs>
+  <linearGradient id="otter-coat" gradientUnits="userSpaceOnUse" x1="0" y1="33" x2="0" y2="48"><stop offset="0" stop-color="#6b513e"/><stop offset=".3" stop-color="#46301f"/><stop offset=".7" stop-color="#24160f"/><stop offset="1" stop-color="#120b09"/></linearGradient>
+  <linearGradient id="otter-limb" gradientUnits="userSpaceOnUse" x1="0" y1="33" x2="0" y2="46"><stop offset="0" stop-color="#6e543f"/><stop offset=".45" stop-color="#412c1f"/><stop offset="1" stop-color="#170e0b"/></linearGradient>
+  <linearGradient id="otter-farg" gradientUnits="userSpaceOnUse" x1="0" y1="33" x2="0" y2="46"><stop offset="0" stop-color="#4a382b"/><stop offset=".5" stop-color="#2a1c16"/><stop offset="1" stop-color="#100a09"/></linearGradient>
+  <linearGradient id="otter-face" gradientUnits="userSpaceOnUse" x1="-7" y1="0" x2="7.4" y2="0"><stop offset="0" stop-color="#e2d7c0"/><stop offset=".45" stop-color="#bfae92"/><stop offset=".8" stop-color="#8a7560"/><stop offset="1" stop-color="#5b4636"/></linearGradient>
+  <linearGradient id="otter-sea" gradientUnits="userSpaceOnUse" x1="0" y1="35" x2="0" y2="66"><stop offset="0" stop-color="#1b4a63" stop-opacity="0"/><stop offset=".08" stop-color="#1a4862" stop-opacity=".35"/><stop offset=".17" stop-color="#17425c" stop-opacity=".85"/><stop offset=".26" stop-color="#103450"/><stop offset=".6" stop-color="#0b2140"/><stop offset="1" stop-color="#0a1632"/></linearGradient>
+  <linearGradient id="otter-over" gradientUnits="userSpaceOnUse" x1="0" y1="42.6" x2="0" y2="54"><stop offset="0" stop-color="#17486a" stop-opacity=".4"/><stop offset=".3" stop-color="#103655" stop-opacity=".66"/><stop offset="1" stop-color="#0c2442" stop-opacity=".93"/></linearGradient>
+  <radialGradient id="otter-fade" gradientUnits="userSpaceOnUse" cx="{MX:.2f}" cy="{MY:.2f}" r="{MR:.2f}"><stop offset=".8" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient>
+  <radialGradient id="otter-glow" gradientUnits="userSpaceOnUse" cx="34" cy="43" r="22" gradientTransform="translate(0 34.4) scale(1 .2)"><stop offset="0" stop-color="#7fb2d8" stop-opacity=".42"/><stop offset="1" stop-color="#7fb2d8" stop-opacity="0"/></radialGradient>
+  <mask id="otter-mask" maskUnits="userSpaceOnUse" x="-10" y="28" width="84" height="46"><rect x="-10" y="28" width="84" height="46" fill="url(#otter-fade)"/></mask>
+  <filter id="otter-soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation=".9"/></filter>
+  <clipPath id="otter-tclipr"><path d="{clipx(TORSO, None, 32)}"/></clipPath>
+  <clipPath id="otter-tclipf"><path d="{clipx(TORSO, 28.6, None)}"/></clipPath>
+</defs>
+<style>
+  {CSS}
+</style>
+<!-- An adult sea otter on its back at the water surface, head right. One rig, posed by the wrapper's class. -->
+<g transform="translate({OX} {OY}) scale({SCALE})">
+<g mask="url(#otter-mask)">
+  <rect x="-10" y="35" width="84" height="39" fill="url(#otter-sea)"/>
+  <rect x="-10" y="36" width="84" height="14" fill="url(#otter-glow)"/>
+  <g class="otter-flowb">{RIP_FAR}</g>
+</g>
+<g class="otter-pose"><g class="otter-bob"><g class="otter-roll">
+  <g class="otter-rear">
+    {tail()}
+    <g transform="translate(5.6 -.5)">{flipper(True)}</g>
+    {torso('r')}
   </g>
-  {flipper()}
+  <g class="otter-front"><g class="otter-breathe">
+    <g transform="translate(3.3 -1.4)">{arm(True)}</g>
+    {torso('f')}
+    <g class="otter-neck">{HEAD}</g>
+    {fur("M42.6 33.6 L46.6 33 L49.4 35.4 L50 39 L46.6 41.4 L43.4 38.6Z", 260, lambda x, y: 150 - (y - 36) * 4, lambda x, y: (1.4, 2.8), lambda x, y: (BUFF[:4] + GRIZ if jit(x, 1) > 46.4 else GRIZ + BROWN[3:5]), widths=(.24, .36), opacity=.75, curl=.6)}
+    {clumps("M43.4 34 L46.6 33.4 L49 35.6 L49.4 38.6 L46.6 40.6 L44 38.4Z", 26, lambda x, y: 152, lambda x, y: (1.6, 2.8), lambda x, y: GRIZ[:3] + BUFF[:2], base=(.4, .8), opacity=.8, hl=lambda x, y: "#f1e9d8", hl_op=.5)}
+    {arm()}
+  </g></g>
+  <g class="otter-rear"><g transform="translate(3 0)">{flipper()}</g></g>
 </g></g></g>
 <g mask="url(#otter-mask)">
-  <path d="{wavy}" fill="url(#otter-over)"/>
+  <ellipse cx="31" cy="45.3" rx="21" ry="1.7" fill="#03060e" opacity=".55" filter="url(#otter-soft)"/>
+  <path d="{SURF}" fill="url(#otter-over)"/>
+  <path d="{LAP}" fill="#15425f" fill-opacity=".8"/>
+  <path d="{CREST}" fill="none" stroke="{RIM}" stroke-opacity=".6" stroke-width=".2" stroke-linecap="round"/>
+  <path d="{GLINT}" fill="none" stroke="#eef4ff" stroke-opacity=".55" stroke-width=".16" stroke-linecap="round"/>
   <g class="otter-rings" fill="none" stroke-linecap="round">
-    <path d="M9 43.4 C16 42.5 44 42.5 54.5 43.3" stroke="{RIM}" stroke-opacity=".45" stroke-width=".24"/>
-    <path d="M6 44.6 C14 45.9 48 46 57.5 44.6 M10 46.6 C20 47.9 44 48 53 46.8" stroke="#9cc3e6" stroke-opacity=".42" stroke-width=".28"/>
-    <path d="M13.2 43.5 C15.6 42.7 19.8 42.7 22 43.4 M12 44.4 C15 45.2 20.4 45.2 23.4 44.4" stroke="{RIM}" stroke-opacity=".6" stroke-width=".26"/>
+    <path d="M7 44.6 C14 45.9 44 46 54 44.7 M10 46.7 C20 47.9 40 48 50 46.9" stroke="#9cc3e6" stroke-opacity=".4" stroke-width=".26"/>
+    <path d="M14.2 43.6 C16.6 42.9 20.8 42.9 23 43.5 M13 44.5 C16 45.3 21.4 45.3 24.4 44.5" stroke="{RIM}" stroke-opacity=".55" stroke-width=".24"/>
   </g>
   <g class="otter-bow" fill="none" stroke-linecap="round">
-    <path d="M46 43.6 C49 42 54.6 41.9 59 43.7 L59 44.8 L46 44.8Z" fill="#9cc3e6" opacity=".5" filter="url(#otter-soft)"/>
-    <path d="M48.6 42.9 C50.6 42.1 53.6 42 56.4 43 M51.6 43.9 C53.6 43.5 56 43.8 58.4 44.9 M47.4 43.9 q1.4 -.5 2.8 -.1" stroke="#eef4ff" stroke-opacity=".7" stroke-width=".22"/>
-    <path d="M51 44.4 C42 45.6 28 46 10 44.4 M49 46.2 C40 47.6 24 47.8 7 46" stroke="#a9cdec" stroke-opacity=".5" stroke-width=".3"/>
-    <path d="M5 43.2 C8 42.3 12 42.4 15 43.2 M8.5 44.4 q1.6 -.6 3.2 0" stroke="#eef4ff" stroke-opacity=".7" stroke-width=".34"/>
-    <path d="M56.3 42 h.01 M58.2 43.4 h.01 M54.6 41.3 h.01 M6.4 41.6 h.01 M9.6 41.9 h.01" stroke="#fff" stroke-opacity=".8" stroke-width=".4"/>
+    <path d="M40 43.6 C43 42 48.6 41.9 53 43.7 L53 44.8 L40 44.8Z" fill="#9cc3e6" opacity=".5" filter="url(#otter-soft)"/>
+    <path d="M42.6 42.9 C44.6 42.1 47.6 42 50.4 43 M45.6 43.9 C47.6 43.5 50 43.8 52.4 44.9 M41.4 43.9 q1.4 -.5 2.8 -.1" stroke="#eef4ff" stroke-opacity=".7" stroke-width=".22"/>
+    <path d="M46 44.6 C38 45.8 26 46 12 44.6 M44 46.3 C36 47.6 22 47.8 9 46.2" stroke="#a9cdec" stroke-opacity=".45" stroke-width=".26"/>
+    <path d="M50.3 42 h.01 M52.2 43.4 h.01 M48.6 41.4 h.01" stroke="#fff" stroke-opacity=".8" stroke-width=".36"/>
   </g>
-  <g class="otter-flow">{rp(FD, "#8fb9dc", .3, .22)}{rp(FB, RIM, .55, .26)}</g>
+  <g class="otter-splash" fill="none" stroke-linecap="round">
+    <ellipse cx="12" cy="43.4" rx="3.4" ry=".9" fill="#b9d6f0" opacity=".45" stroke="none" filter="url(#otter-soft)"/>
+    <path d="M9 43.4 q1.4 -1.3 3 -.5 q1.4 -1 3 .4 M10.4 44.3 q1.6 .5 3.4 0" stroke="#eef4ff" stroke-opacity=".85" stroke-width=".24"/>
+    <path d="M10.2 41.6 l-.25 -.8 M12.3 41 l0 -1 M14 41.8 l.3 -.7 M11.2 40.4 h.01 M13.3 40 h.01 M9.3 41.2 h.01 M15 41 h.01" stroke="#fff" stroke-opacity=".85" stroke-width=".28"/>
+  </g>
+  <g class="otter-flow">{RIP_MID}</g>
+  <g class="otter-flown">{RIP_NEAR}</g>
 </g>
 </g>
 </svg>

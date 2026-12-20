@@ -11,9 +11,9 @@ from furlib import fur, flatten, inside
 random.seed(11)
 R = random
 RIM = '#cfe0ff'
-INK = ["#080a12", "#0e111c", "#141828", "#1a2034"]
-BLUE = ["#1b2340", "#243058", "#2e3d70", "#3a4c88"]
-VIO = ["#1c1836", "#28214e", "#352c66"]
+INK = ["#05060b", "#090b13", "#0e111c", "#141826"]
+BLUE = ["#151c32", "#1c2646", "#26335e", "#324478"]
+VIO = ["#14122a", "#1c1a3c", "#282652"]
 TEAL = ["#143a46", "#1b505e", "#236878"]
 SHEEN = ["#4a5e9e", "#6079c0", "#7d93d6", "#6a5cb4", "#3d8a9a"]
 HI = ["#93a9e2", "#b3c6f2", RIM]
@@ -27,9 +27,10 @@ SIT = 9          # seconds per idle loop
 RISE = 1.0       # seconds for take-off; landing is the same, reversed
 GROUND = 1.2     # the standing bird is seen a little closer than the flying one (which needs room for its wings)
 DY = 9.5         # the rig is drawn this much above its standing height
-AIR = 1.03       # the flying bird is drawn this much larger
+WS = .9          # the spread wing is drawn this much shorter in flight, so the body can be larger
+AIR = 1.1       # the flying bird is drawn this much larger
 PITCH = 4.0      # how far the trunk levels out by the bottom of the downstroke
-FLY = -6.3       # how far the hip rises from standing to flight
+FLY = -4.8       # how far the hip rises from standing to flight
 POSE = -32       # trunk angle when standing (about the hip); 0 = level flight
 P0 = -8.0        # trunk pitch at the top of the upstroke (start of the flight loop)
 BOB = 0.9        # rise and fall of the body in flight
@@ -63,7 +64,7 @@ def feather(L, w, grad, emarg=0.0, far=False, bright=1.0, rim=0):
             f'<path d="{"".join(bo)}" fill="none" stroke="#5a72bb" stroke-opacity="{.3 * k:.2f}" stroke-width=".13"/>'
             f'<path d="M0 0L{L * .97:.2f} 0" stroke="#8fa3da" stroke-opacity="{.6 * k:.2f}" stroke-width=".15" stroke-linecap="round"/>'
             f'<path d="{edge}" fill="none" stroke="#9db2e6" stroke-opacity="{.55 * k:.2f}" stroke-width=".16" stroke-linecap="round"/>'
-            + (f'<path d="{edge}" fill="none" stroke="#7d93d6" stroke-opacity="{rim * .32:.2f}" stroke-width=".8" stroke-linecap="round"/><path d="{edge}" fill="none" stroke="{RIM}" stroke-opacity="{rim}" stroke-width=".4" stroke-linecap="round"/>' if rim and not far else ''))
+            + (f'<path d="{edge}" fill="none" stroke="#7d93d6" stroke-opacity="{rim * .45:.2f}" stroke-width="1.3" stroke-linecap="round"/><path d="{edge}" fill="none" stroke="{RIM}" stroke-opacity="{rim}" stroke-width=".6" stroke-linecap="round"/>' if rim and not far else ''))
 
 def scallops(d, n, flow, size, pal, edge, sw=.15, eop=.75):
     """Small body feathers: n overlapping rounded feather tips inside path d, shingled along the flow (front ones on top)."""
@@ -125,8 +126,8 @@ def wing(far=False):
         if far: return ''
         q = [P(p0, a0 + 90, o + .35), P(p1, a0 + 90, o + .35), P(p1, a0 + 90, o - .7), P(p0, a0 + 90, o - .7)]
         d = "M" + "L".join(f"{x:.2f} {y:.2f}" for x, y in q) + "Z"
-        return ('<g class="crow-lead">' + fur(d, 26, lambda x, y: a0 - 150, lambda x, y: (.9, 1.8), lambda x, y: ["#7d93d6", "#93a9e2"], widths=(.5, .8), opacity=.3)
-                + fur(d, 44, lambda x, y: a0 - 155, lambda x, y: (.8, 1.7), lambda x, y: HI, widths=(.18, .3), opacity=.7) + '</g>')
+        return ('<g class="crow-lead">' + fur(d, 26, lambda x, y: a0 - 150, lambda x, y: (.9, 1.8), lambda x, y: ["#8da3e0", "#b3c6f2"], widths=(.5, .8), opacity=.3)
+                + fur(d, 48, lambda x, y: a0 - 155, lambda x, y: (.8, 1.7), lambda x, y: HI, widths=(.2, .32), opacity=.75) + '</g>')
     lead_old = lambda p0, p1, a0, o: '' if far else f'<path class="crow-lead"  d="M{P(p0, a0 + 90, o)[0]:.2f} {P(p0, a0 + 90, o)[1]:.2f}L{P(p1, a0 + 90, o)[0]:.2f} {P(p1, a0 + 90, o)[1]:.2f}" stroke="{RIM}" stroke-opacity=".4" stroke-width=".26" stroke-linecap="round"/>'
     pat = f'<path d="M{S[0]:.2f} {S[1] + .6:.2f}L{E[0] - .6:.2f} {E[1]:.2f}L{WR[0]:.2f} {WR[1]:.2f}L{S[0] + 1.1:.2f} {S[1]:.2f}Z" fill="{"#090b14" if far else "#10152a"}"/>'
     return f'''<g class="crow-wa {"crow-far" if far else "crow-near"}"><g class="crow-wh">
@@ -138,6 +139,16 @@ def wing(far=False):
       {units('hum')}{units('hum', .5, 1.15, cg, .8)}{patch(HUM_S, S, E, 1.0, 2.6, 90)}
     </g></g>'''
 
+def wing_glow():
+    """A soft pale shape behind the spread wing, jointed like the wing itself so it follows the flexing wrist and elbow."""
+    tips = {cls: P(b, a, L) for (cls, bn, b, L, w, a, af, k, em) in FEATHERS}
+    poly = lambda pts: '<path d="M' + "L".join(f"{x:.2f} {y:.2f}" for x, y in pts) + 'Z"/>'
+    hand = poly([P(WR, FORE_S + 90, .8), HT] + [tips[f'crow-p{i}'] for i in range(8, -1, -1)] + [WR])
+    fore = poly([P(E, HUM_S + 90, .8), P(WR, FORE_S + 90, .8), WR] + [tips[f'crow-s{j}'] for j in range(8)] + [E])
+    hum = poly([S, E] + [tips[f'crow-r{m}'] for m in range(3)] + [P(S, 160, 3)])
+    return (f'<g class="crow-glow" fill="{GLOW}" stroke="{GLOW}" stroke-width="3" stroke-linejoin="round" opacity=".24" filter="url(#crow-halo)">'
+            f'<g class="crow-wh">{hum}<g class="crow-wf">{fore}<g class="crow-wk">{hand}</g></g></g></g>')
+GLOW = '#a9bdf0'
 # ---------- shapes (flight pose, body level; the flying bird's belly is at y~37) ----------
 BODY = "M46.4 27.1 C43.6 25.6 39.6 25.4 35.6 26.3 C31.4 27.2 27 28.9 23.4 30.5 L23.1 33 C25 33.5 27.4 34.2 29.8 35.3 C32.8 36.8 37.2 38.9 41.8 37.5 C45 36.3 47.2 34.3 48.6 32.4 Z"
 HEADP = "M43.2 27.6 C44.6 26.4 46.6 25.9 48.4 26 C49.8 26.1 50.8 26.8 51.4 28 L51.6 31.2 C50.8 32.4 49.6 33.2 48 33.8 C46.4 34.4 44.6 34.4 43.4 33.8 C42.6 31.8 42.6 29.4 43.2 27.6Z"
@@ -169,15 +180,15 @@ def head():
   </g>
   <path d="{HEADP}" fill="url(#crow-headg)"/>
   <g clip-path="url(#crow-hclip)">
-    <ellipse cx="47.4" cy="26.6" rx="3.6" ry="1.5" fill="#93a9e2" opacity=".5" filter="url(#crow-soft)"/>
+    <ellipse cx="47.6" cy="26.8" rx="3.8" ry="1.9" fill="#b3c6f2" opacity=".75" filter="url(#crow-soft)"/>
     <ellipse cx="46.4" cy="30.4" rx="2.2" ry="1.9" fill="#3d8a9a" opacity=".55" filter="url(#crow-soft)"/>
     <ellipse cx="47.6" cy="32.6" rx="3" ry="1.3" fill="#6a5cb4" opacity=".4" filter="url(#crow-soft)"/>
   </g>
   {fur(HEADP, 620, head_flow, head_len, head_pal, widths=(.2, .32), opacity=.78, curl=.2)}
   {scallops("M43.4 27.8 C44.8 26.6 46.8 26.2 48.2 26.3 L48.6 28 L47.8 30.6 L46 33.4 L43.6 33.4 C43 31.6 43 29.4 43.4 27.8Z", 34, head_flow, lambda x, y: (.8, 1.2), lambda x, y: INK[2:] + BLUE[:2], lambda x, y: BLUE[2:] + SHEEN[:2] if y < 29 else VIO + BLUE[:2], sw=.12)}
   {fur("M47.2 28.6 C47.6 30 47.2 31.4 46.2 32.4 L44.6 31.6 C45.4 30.6 45.8 29.4 45.6 28.4Z", 40, lambda x, y: 170, lambda x, y: (.8, 1.4), lambda x, y: TEAL + BLUE[:2], widths=(.16, .24), opacity=.6)}
-  <path d="M43.9 27 C45.3 26.2 47 25.85 48.4 25.95 C49.7 26.05 50.7 26.7 51.3 27.8" fill="none" stroke="#7d93d6" stroke-opacity=".32" stroke-width="1.1" stroke-linecap="round"/>
-  <path d="M43.9 27 C45.3 26.2 47 25.85 48.4 25.95 C49.7 26.05 50.7 26.7 51.3 27.8" fill="none" stroke="{RIM}" stroke-opacity=".55" stroke-width=".26" stroke-linecap="round"/>
+  <path d="M43.9 27 C45.3 26.2 47 25.85 48.4 25.95 C49.7 26.05 50.7 26.7 51.3 27.8" fill="none" stroke="#8da3e0" stroke-opacity=".45" stroke-width="1.7" stroke-linecap="round"/>
+  <path d="M43.9 27 C45.3 26.2 47 25.85 48.4 25.95 C49.7 26.05 50.7 26.7 51.3 27.8" fill="none" stroke="{RIM}" stroke-opacity=".9" stroke-width=".5" stroke-linecap="round"/>
   {fur("M43.6 27.4 C45 26.3 47 25.9 48.6 26 C49.8 26.1 50.8 26.8 51.4 28 L50.2 28.6 C49.4 27.6 48.6 27.3 47.6 27.3 C46.2 27.3 45 27.8 44 28.6Z", 85, lambda x, y: head_flow(x, y), lambda x, y: (.7, 1.5), lambda x, y: HI + SHEEN[1:3], widths=(.18, .3), opacity=.7)}
   <path d="M51.3 30.2 L56 30.5 L56 31.2 L51.3 31.5Z" fill="#431a24"/>
   <g class="crow-jaw">
@@ -187,22 +198,22 @@ def head():
   <g class="crow-maxilla">
     <path d="{UPPER}" fill="url(#crow-billg)"/>
     <path d="M53 29.2 C54.6 29.4 55.9 30 56.8 30.8" fill="none" stroke="#6b7aa6" stroke-opacity=".5" stroke-width=".22" stroke-linecap="round"/>
-    <path d="M51 27.65 C52.9 27.45 55.2 28.2 56.6 29.5" fill="none" stroke="#9db2e6" stroke-opacity=".8" stroke-width=".3" stroke-linecap="round"/>
-    <path d="M53.6 28.05 C54.6 28.3 55.5 28.8 56.2 29.4" fill="none" stroke="#e6eeff" stroke-opacity=".95" stroke-width=".3" stroke-linecap="round"/>
+    <path d="M51 27.65 C52.9 27.45 55.2 28.2 56.6 29.5" fill="none" stroke="#b3c6f2" stroke-opacity=".9" stroke-width=".42" stroke-linecap="round"/>
+    <path d="M53.6 28.05 C54.6 28.3 55.5 28.8 56.2 29.4" fill="none" stroke="#f2f6ff" stroke-opacity=".95" stroke-width=".5" stroke-linecap="round"/>
     <path d="M53.4 29.5 C54.4 29.6 55.4 30 56.2 30.5" fill="none" stroke="#7d93d6" stroke-opacity=".5" stroke-width=".5" stroke-linecap="round"/>
     <path d="M50.8 30.66 L53.8 30.62 C55.4 30.62 56.6 30.84 57.3 31.42" fill="none" stroke="#020204" stroke-width=".2" stroke-linecap="round"/>
     {fur("M50.2 27.4 L53.6 27.9 L54.4 29.7 L52.8 30.3 L50.4 30.4Z", 120, lambda x, y: 6 + (y - 29) * 6, lambda x, y: (1.1, 2.1), lambda x, y: INK[1:] + BLUE[:3], widths=(.14, .22), opacity=.9, curl=.15)}
     {fur("M50.2 27.4 L53.6 27.9 L53.9 28.7 L50.3 28.5Z", 26, lambda x, y: 8, lambda x, y: (1.0, 1.8), lambda x, y: SHEEN[:3] + HI[:1], widths=(.12, .16), opacity=.7, curl=.15)}
   </g>
   <path d="M48.1 28.9 C48.5 27.9 49.6 27.5 50.5 27.9 C51 28.2 51.2 28.8 51 29.4 C50.5 30 49.4 30.2 48.6 29.8 C48.2 29.6 48 29.3 48.1 28.9Z" fill="#06070c" opacity=".85"/>
-  <g class="crow-blink">
-    <ellipse cx="49.6" cy="28.9" rx=".8" ry=".74" fill="#3d4666"/>
+  <g transform="translate(49.6 28.9) scale(1.3) translate(-49.6 -28.9)"><g class="crow-blink">
+    <ellipse cx="49.6" cy="28.9" rx=".82" ry=".76" fill="#56628c"/>
     <ellipse cx="49.6" cy="28.9" rx=".66" ry=".62" fill="#24140a"/>
     <path d="M48.98 29.02 A.64 .6 0 0 0 50.22 29.02Z" fill="#5a3418" opacity=".85"/>
     <circle cx="49.62" cy="28.88" r=".37" fill="#030305"/>
-    <circle cx="49.36" cy="28.64" r=".25" fill="#fff"/>
+    <circle cx="49.34" cy="28.62" r=".3" fill="#fff"/>
     <circle cx="49.88" cy="29.14" r=".08" fill="#cfe0ff" opacity=".7"/>
-  </g>
+  </g></g>
   <path d="M48.6 28.4 C49.1 27.9 50 27.8 50.6 28.2" fill="none" stroke="#020204" stroke-width=".26" stroke-linecap="round"/>'''
 
 def toe(pts, claw, w=.78, dim=False):
@@ -335,13 +346,13 @@ def stroke(ph):
     s_ = abs(c) ** .55 * (1 if c > 0 else -.82)
     w = 2 - 20 * c + 11 * math.sin(2 * math.pi * ph)          # how far the tip is swept forward
     return (w if s_ > 0 else -w, s_)
-wa = lambda v: f'rotate({v[0]:.2f}deg) scale(1, {v[1]:.3f})'
+wa = lambda v, k=WS: f'rotate({v[0]:.2f}deg) scale({k}, {k * v[1]:.3f})'
 NS = 28
 LAG = .16         # the far wing is seen a touch behind the near one, so the two are never edge-on at the same moment
 for side, lag, k in (('crow-near', 0, 0), ('crow-far', LAG, 3)):
     beat = [(i / NS, wa(stroke(i / NS - lag))) for i in range(NS + 1)]
-    part(f'crow-wa.{side}', S, wa((0, 1)), wa(stroke(-lag)),
-         [(0, wa((0, 1))), (12 + k, wa((0, 1)))] + [(round(36 + k + (64 - k) * f, 2), v) for f, v in beat],
+    part(f'crow-wa.{side}', S, wa((0, 1), 1), wa(stroke(-lag)),
+         [(0, wa((0, 1), 1)), (12 + k, wa((0, 1), 1))] + [(round(36 + k + (64 - k) * f, 2), v) for f, v in beat],
          mv=([(round(100 * f, 2), v) for f, v in beat], T, 'linear'), ease='linear')
 def bone(cls, o, fold, flex):
     part(cls, o, rot(fold), rot(0), [(0, rot(fold)), (12, rot(fold)), (36, rot(0)), (62, rot(0)), (80, rot(flex)), (100, rot(0))],
@@ -359,6 +370,7 @@ for n, (cls, bn, b, L, w, a, af, k, em) in enumerate(FEATHERS):
     part(cls, None, fold, open_, [(0, fold), (12, fold), (36, open_), (100, open_)], mv=mv)
 FS = (S[0] + 1.4, S[1] - .9)
 part('crow-farw', S, rot(0), rot(3), [(0, rot(0)), (50, rot(0)), (90, rot(3)), (100, rot(3))])
+part('crow-glow', None, 'opacity: 0;', 'opacity: .36;', [(0, 'opacity: 0;'), (30, 'opacity: 0;'), (42, 'opacity: .36;'), (100, 'opacity: .36;')])
 part('crow-lead', None, 'opacity: 0;', 'opacity: 1;', [(0, 'opacity: 0;'), (20, 'opacity: 0;'), (38, 'opacity: 1;'), (100, 'opacity: 1;')])
 # tail
 part('crow-tail', (24.6, 31.8), rot(7), rot(3), mv=([(0, rot(3)), (50, rot(-3)), (100, rot(3))], T, 'ease-in-out'),
@@ -400,14 +412,15 @@ COVD = "M27.4 34.9 L20.2 33.6 L19.6 32.2 L27.2 32Z"
 
 svg = f'''<svg xmlns="http://www.w3.org/2000/svg" class="an an-crow" viewBox="0 0 64 64" data-walk="{T}" data-sit="{SIT}" data-rise="{RISE}">
 <defs>
-  <linearGradient id="crow-fg0" gradientUnits="userSpaceOnUse" x1="0" y1="-1.7" x2="0" y2="1.1"><stop offset="0" stop-color="#090b15"/><stop offset=".35" stop-color="#151a2e"/><stop offset=".7" stop-color="#2a3766"/><stop offset="1" stop-color="#5f78c0"/></linearGradient>
-  <linearGradient id="crow-fg1" gradientUnits="userSpaceOnUse" x1="0" y1="-1.7" x2="0" y2="1.1"><stop offset="0" stop-color="#0a0a16"/><stop offset=".35" stop-color="#181830"/><stop offset=".7" stop-color="#2c2a62"/><stop offset="1" stop-color="#5a58aa"/></linearGradient>
-  <linearGradient id="crow-fg2" gradientUnits="userSpaceOnUse" x1="0" y1="-1.7" x2="0" y2="1.1"><stop offset="0" stop-color="#090c14"/><stop offset=".35" stop-color="#13202e"/><stop offset=".7" stop-color="#1f3c54"/><stop offset="1" stop-color="#3f7a92"/></linearGradient>
-  <linearGradient id="crow-cg" gradientUnits="userSpaceOnUse" x1="0" y1="-2" x2="0" y2="1.3"><stop offset="0" stop-color="#0c0f1a"/><stop offset=".35" stop-color="#1c2442"/><stop offset=".7" stop-color="#364884"/><stop offset="1" stop-color="#7d93d6"/></linearGradient>
+  <linearGradient id="crow-fg0" gradientUnits="userSpaceOnUse" x1="0" y1="-1.7" x2="0" y2="1.1"><stop offset="0" stop-color="#05060b"/><stop offset=".45" stop-color="#0e111c"/><stop offset=".8" stop-color="#222c52"/><stop offset="1" stop-color="#6079c0"/></linearGradient>
+  <linearGradient id="crow-fg1" gradientUnits="userSpaceOnUse" x1="0" y1="-1.7" x2="0" y2="1.1"><stop offset="0" stop-color="#05060b"/><stop offset=".45" stop-color="#0f111e"/><stop offset=".8" stop-color="#242a54"/><stop offset="1" stop-color="#6076ba"/></linearGradient>
+  <linearGradient id="crow-fg2" gradientUnits="userSpaceOnUse" x1="0" y1="-1.7" x2="0" y2="1.1"><stop offset="0" stop-color="#05060b"/><stop offset=".45" stop-color="#0d121d"/><stop offset=".8" stop-color="#202e52"/><stop offset="1" stop-color="#5a7cbc"/></linearGradient>
+  <linearGradient id="crow-cg" gradientUnits="userSpaceOnUse" x1="0" y1="-2" x2="0" y2="1.3"><stop offset="0" stop-color="#080a12"/><stop offset=".45" stop-color="#171d34"/><stop offset=".8" stop-color="#34457e"/><stop offset="1" stop-color="#8da3e0"/></linearGradient>
   <linearGradient id="crow-fgf" gradientUnits="userSpaceOnUse" x1="0" y1="-1.7" x2="0" y2="1.1"><stop offset="0" stop-color="#05060b"/><stop offset=".35" stop-color="#0b0e19"/><stop offset=".7" stop-color="#161c32"/><stop offset="1" stop-color="#2a3560"/></linearGradient>
   <linearGradient id="crow-bodyg" gradientUnits="userSpaceOnUse" x1="0" y1="25.5" x2="0" y2="38"><stop offset="0" stop-color="#4a5e9e"/><stop offset=".3" stop-color="#1c233c"/><stop offset=".7" stop-color="#10131f"/><stop offset="1" stop-color="#090a12"/></linearGradient>
   <linearGradient id="crow-headg" gradientUnits="userSpaceOnUse" x1="0" y1="25.8" x2="0" y2="34.4"><stop offset="0" stop-color="#6079c0"/><stop offset=".34" stop-color="#222a48"/><stop offset="1" stop-color="#0b0c15"/></linearGradient>
-  <linearGradient id="crow-billg" gradientUnits="userSpaceOnUse" x1="0" y1="27.8" x2="0" y2="32"><stop offset="0" stop-color="#4a5478"/><stop offset=".4" stop-color="#1c2032"/><stop offset="1" stop-color="#07080d"/></linearGradient>
+  <linearGradient id="crow-billg" gradientUnits="userSpaceOnUse" x1="0" y1="27.8" x2="0" y2="32"><stop offset="0" stop-color="#8090bc"/><stop offset=".35" stop-color="#2a3048"/><stop offset="1" stop-color="#07080d"/></linearGradient>
+  <filter id="crow-halo" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.5"/></filter>
   <filter id="crow-soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation=".9"/></filter>
   <clipPath id="crow-bclip"><path d="{BODY}"/></clipPath>
   <clipPath id="crow-hclip"><path d="{HEADP}"/></clipPath>
@@ -419,13 +432,22 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" class="an an-crow" viewBox="0 
 <!-- An adult American crow in profile, facing right. One rig: the wrapper's class (moving, rising, settling, or none = standing) poses it. -->
 <ellipse class="crow-shadow" cx="31" cy="57.7" rx="13.5" ry="1.4" fill="#000"/>
 <g class="crow-lift"><g transform="translate(0 {DY})"><g class="crow-pose">
-  <g class="crow-breathe"><g transform="translate(1.4 -.9)"><g class="crow-farw">{wing(True)}</g></g></g>
+  <g class="crow-breathe">
+    <g transform="translate(1.4 -.9)"><g class="crow-farw"><g class="crow-wa crow-far">{wing_glow()}</g></g></g>
+    <g class="crow-wa crow-near">{wing_glow()}</g>
+    <g opacity=".3" filter="url(#crow-halo)" fill="{GLOW}" stroke="{GLOW}" stroke-linejoin="round">
+      <g class="crow-tail"><path d="M25 30.6 L9.6 28.2 L8.6 35.4 L25 33.6Z" stroke-width="2.4"/></g>
+      <path d="{BODY}" stroke-width="4.4"/>
+      <g class="crow-neck"><g class="crow-head"><path d="{HEADP}" stroke-width="4"/><path d="M50.8 27.7 L57.4 30.6 L51 32.1Z" stroke-width="2.6"/></g></g>
+    </g>
+    <g transform="translate(1.4 -.9)"><g class="crow-farw">{wing(True)}</g></g>
+  </g>
   <g class="crow-unpose"><g transform="translate(3.7 -.5)">{leg(True)}</g></g>
   <g class="crow-breathe">
     <g class="crow-tail">{tail()}</g>
     <path d="{BODY}" fill="url(#crow-bodyg)"/>
     <g clip-path="url(#crow-bclip)">
-      <ellipse cx="36" cy="26.6" rx="11.5" ry="2.2" fill="#6f86cc" opacity=".7" filter="url(#crow-soft)"/>
+      <ellipse cx="35" cy="26.8" rx="12" ry="2.2" fill="#8da3e0" opacity=".75" filter="url(#crow-soft)"/>
       <ellipse cx="36" cy="38" rx="10" ry="1.8" fill="#020203" opacity=".6" filter="url(#crow-soft)"/>
       <ellipse cx="44" cy="33.4" rx="3.4" ry="2.2" fill="#2a2454" opacity=".5" filter="url(#crow-soft)"/>
     </g>
@@ -436,15 +458,15 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" class="an an-crow" viewBox="0 
     {fur(COVU, 110, lambda x, y: 186, lambda x, y: (2, 3.6), lambda x, y: INK[2:] + BLUE + SHEEN[:1], widths=(.26, .38), opacity=.8)}
     {fur(COVD, 110, lambda x, y: 174, lambda x, y: (2, 3.6), lambda x, y: INK + VIO[:2], widths=(.26, .38), opacity=.8)}
     {fur("M46.2 27.2 C43.6 25.7 39.6 25.5 35.6 26.4 C31.4 27.3 27 29 23.6 30.6 L24 31.2 C28 29.6 32 28.2 36 27.6 C40 27.1 43.4 27.4 45.9 28.4Z", 130, lambda x, y: 187, lambda x, y: (1.2, 2.6), lambda x, y: [RIM, "#93a9e2", "#7d93d6", "#6079c0"], widths=(.2, .32), opacity=.6, curl=.2)}
-    <path d="M46 27 C43.6 25.7 39.6 25.5 35.6 26.4 C31.4 27.3 27.4 28.8 24.2 30.2" fill="none" stroke="#7d93d6" stroke-opacity=".32" stroke-width="1.1" stroke-linecap="round"/>
-    <path d="M46 27 C43.6 25.7 39.6 25.5 35.6 26.4 C31.4 27.3 27.4 28.8 24.2 30.2" fill="none" stroke="{RIM}" stroke-opacity=".5" stroke-width=".26" stroke-linecap="round"/>
+    <path d="M46 27 C43.6 25.7 39.6 25.5 35.6 26.4 C31.4 27.3 27.4 28.8 24.2 30.2" fill="none" stroke="#8da3e0" stroke-opacity=".45" stroke-width="1.7" stroke-linecap="round"/>
+    <path d="M46 27 C43.6 25.7 39.6 25.5 35.6 26.4 C31.4 27.3 27.4 28.8 24.2 30.2" fill="none" stroke="{RIM}" stroke-opacity=".85" stroke-width=".5" stroke-linecap="round"/>
   </g>
   <g class="crow-unpose">{leg()}</g>
   <g class="crow-breathe">
     {wing()}
     <path d="{SCAP}" fill="#28335e" opacity=".92"/>
     <g clip-path="url(#crow-sclip)">
-      <ellipse cx="40" cy="27.6" rx="5" ry="1.5" fill="#7d93d6" opacity=".5" filter="url(#crow-soft)"/>
+      <ellipse cx="39.6" cy="28" rx="5.6" ry="2" fill="#a9bdf0" opacity=".7" filter="url(#crow-soft)"/>
       <ellipse cx="37.4" cy="30" rx="3" ry="1.3" fill="#3d8a9a" opacity=".5" filter="url(#crow-soft)"/>
       <ellipse cx="42" cy="30.4" rx="2.6" ry="1.2" fill="#6a5cb4" opacity=".5" filter="url(#crow-soft)"/>
     </g>

@@ -264,9 +264,9 @@ def wing(upper, far=False):
 
 def wings(far=False):
     up, dn = wing(far, far), wing(not far, far)
-    # near side: under surface shows when the wing is raised, upper surface when it is down. Far side: the reverse.
-    return f'''<g class="pigeon-wu">{up}</g>
-  <g class="pigeon-wd"><g transform="translate(0 57) scale(1 -1)">{dn}</g></g>'''
+    # near side: under surface shows when the wing is raised, upper surface otherwise. Far side: the reverse.
+    return f'''<g class="pigeon-wd">{dn}</g>
+  <g class="pigeon-wu">{up}</g>'''
 
 # ---------- tail ----------
 NT = 8
@@ -371,11 +371,11 @@ def fly(t):
     t %= 1
     s = .05+.9*math.cos(math.pi*t/.46) if t < .46 else .05-.9*math.cos(math.pi*(t-.46)/.54)
     c = math.cos(2*math.pi*(t-.06))
-    return dict(tx=TX, ty=4.2+1.4*c, a=-5+2.2*math.cos(2*math.pi*(t-.14)), z=ZF, n1=12+1.6*c, n2=5., hd=0., nx=1.3, fs=.6, slx=1.07, sly=.9,
+    return dict(tx=TX, ty=4.2+1.4*c, a=-5+2.2*math.cos(2*math.pi*(t-.14)), z=ZF, n1=12+1.6*c, n2=5., hd=0., nx=1.3, fs=.6, slx=1.07, sly=.94,
                 tail=-1+4*math.cos(2*math.pi*(t-.2)), fan=1., s=s, sx=1.15, wk=1.05, wx=0., wy=0.,
-                lf=keys(t, [(0, -.22), (.2, .34), (.46, .3), (.72, -.4), (1, -.22)]), pb=keys(t, [(0, -4), (.23, 10), (.46, 0), (.72, -14), (1, -4)]),
-                phi=keys(t, [(0, -8), (.1, 0), (.46, 4), (.6, -34), (.76, -52), (.9, -26), (1, -8)]),
-                fold=keys(t, [(0, .12), (.12, 0), (.46, 0), (.62, .5), (.78, .62), (.92, .3), (1, .12)]),
+                lf=keys(t, [(0, -.22), (.2, .42), (.46, .3), (.72, -.45), (1, -.22)]), pb=keys(t, [(0, -4), (.23, 3), (.46, 0), (.72, -3), (1, -4)]),
+                phi=keys(t, [(0, -8), (.1, 0), (.46, 4), (.6, -20), (.76, -32), (.9, -18), (1, -8)]),
+                fold=keys(t, [(0, .12), (.12, 0), (.46, 0), (.62, .28), (.78, .38), (.92, .2), (1, .12)]),
                 unp=0., hip=76., ank=24., foot=90., fw=1., shk=.62-.03*c, sho=.32-.02*c, man=1. if s < 0 else 0.)
 F0 = fly(0)
 
@@ -394,7 +394,7 @@ def leg_ik(vx, vy):
 def rise_body(u):
     crouch = 2.1*smooth(seg(u, 0, .2))*(1-smooth(seg(u, .2, .3)))
     return dict(tx=TX, ty=TYR+crouch+(F0['ty']-TYR)*smooth(seg(u, .2, .97)),
-                a=keys(u, [(0, AR), (.2, AR+5), (.44, AR-9), (1, F0['a'])]), z=ZR+(ZF-ZR)*smooth(seg(u, .12, .5)))
+                a=keys(u, [(0, AR), (.2, AR+5), (.46, AR-14), (1, F0['a'])]), z=ZR+(ZF-ZR)*smooth(seg(u, .12, .5)))
 U_OFF = next(k/400 for k in range(401) if not leg_ik(*(lambda b: ((ZR*(FOOT[0]-HIP[0]))/b['z'], (ZR*(FOOT[1]-HIP[1])-(b['ty']-TYR))/b['z']))(rise_body(k/400)))[3])
 
 def rise(u):
@@ -406,12 +406,12 @@ def rise(u):
     elif u < .7: s = .05+.9*math.cos(math.pi*(u-.42)/.28)
     else: s = .05-.9*math.cos(math.pi*(u-.7)/.3)
     p.update(s=s, sx=keys(u, [(.18, 1.3), (.36, 1.15)]), wk=keys(u, [(.18, 1), (.36, 1.05)]), wx=keys(u, [(.18, -1.6), (.36, 0)]), wy=keys(u, [(.18, -1.6), (.36, 0)]),
-             lf=keys(u, [(0, .22), (.2, .22), (.42, .1), (.56, .34), (.7, .3), (.86, -.4), (1, -.22)]), pb=keys(u, [(0, 2), (.2, 2), (.42, -4), (.56, 10), (.7, 0), (.86, -14), (1, -4)]),
-             nx=keys(u, [(.4, 0), (1, 1.3)]), fs=keys(u, [(.5, 1), (.92, .6)]), slx=keys(u, [(.3, 1), (1, 1.07)]), sly=keys(u, [(.3, 1), (1, .9)]),
-             phi=keys(u, [(0, REST['phi']), (.22, REST['phi']), (.42, -4), (.7, 4), (.78, -34), (.87, -50), (.95, -24), (1, -8)]),
-             fold=keys(u, [(0, .93), (.24, .93), (.42, .08), (.5, 0), (.7, 0), (.79, .5), (.88, .6), (.96, .28), (1, .12)]),
+             lf=keys(u, [(0, .22), (.2, .22), (.3, .3), (.42, .1), (.56, .5), (.7, .3), (.86, -.5), (1, -.22)]), pb=keys(u, [(0, 2), (.2, 2), (.42, -4), (.56, 3), (.7, 0), (.86, -3), (1, -4)]),
+             nx=keys(u, [(.4, 0), (1, 1.3)]), fs=keys(u, [(.5, 1), (.92, .6)]), slx=keys(u, [(.3, 1), (1, 1.07)]), sly=keys(u, [(.3, 1), (1, .94)]),
+             phi=keys(u, [(0, REST['phi']), (.22, REST['phi']), (.42, -4), (.7, 4), (.78, -20), (.87, -32), (.95, -18), (1, -8)]),
+             fold=keys(u, [(0, .93), (.24, .93), (.42, .08), (.5, 0), (.7, 0), (.79, .28), (.88, .38), (.96, .2), (1, .12)]),
              n1=keys(u, [(0, -26), (.2, -14), (.45, -20), (1, F0['n1'])]), n2=keys(u, [(0, -22), (.2, -12), (.45, -16), (1, F0['n2'])]), hd=0., fw=smooth(seg(u, .2, .3)),
-             tail=keys(u, [(0, 4), (.2, -4), (.5, 8), (1, F0['tail'])]), fan=keys(u, [(.2, .22), (.5, 1)]),
+             tail=keys(u, [(0, 4), (.2, -2), (.48, -13), (.75, 2), (1, F0['tail'])]), fan=keys(u, [(.2, .22), (.42, 1.15), (.7, 1)]),
              shk=keys(u, [(.2, 1), (1, F0['shk'])]), sho=keys(u, [(.2, .42), (1, F0['sho'])]), man=1. if s < 0 else 0.)
     # legs: planted (solved) until they are fully stretched, then they trail and tuck
     hip, ank, foot, ok = leg_ik((ZR*(FOOT[0]-HIP[0]))/p['z'], (ZR*(FOOT[1]-HIP[1])-(p['ty']-TYR))/p['z'])
@@ -419,13 +419,16 @@ def rise(u):
     p.update(unp=-p['a']*(1-w), hip=hip+(F0['hip']-hip)*w, ank=ank+(F0['ank']-ank)*w, foot=foot+(F0['foot']-foot)*smooth(seg(u, U_OFF, .8)))
     return p
 
-KMIN = .34
-def wing_css(p, up):
-    """The wing as a matrix about the shoulder: the chord keeps its length (pitched by pb), the span points at the tip
-    (lf forward, s up). It is never squashed thinner than KMIN; the two painted surfaces swap there."""
-    k = max(abs(p['s']), KMIN); b = math.radians(p['pb']); show = (p['s'] >= 0) == up
-    return (f"transform: matrix({p['sx']*math.cos(b):.3f}, {p['sx']*math.sin(b):.3f}, {(-1 if up else 1)*p['wk']*p['lf']:.3f}, {p['wk']*k:.3f}, {p['wx']:.2f}, {p['wy']:.2f}); "
-            f"opacity: {1 if show else 0}")
+KMIN = .45
+def wing_css(p, top):
+    """The wing as a matrix about the shoulder: the chord (pitched by pb), and the span pointing at the tip (lf forward,
+    s up). Both painted surfaces always share this one outline. The wing is never squashed thinner than KMIN: as s
+    passes zero it steps from the foreshortened pose above the shoulder to the one below. The top layer (the surface
+    seen with the wing raised) fades out over the other before that step, so the step is between like-painted poses."""
+    e = max(p['s'], KMIN) if p['s'] >= 0 else min(p['s'], -KMIN); b = math.radians(p['pb'])
+    near = 1+.18*(1-min(1, abs(p['s'])))          # a wing coming towards the viewer looks a little broader
+    m = f"transform: matrix({near*p['sx']*math.cos(b):.3f}, {near*p['sx']*math.sin(b):.3f}, {-p['wk']*p['lf']:.3f}, {p['wk']*e:.3f}, {p['wx']:.2f}, {p['wy']:.2f})"
+    return m + (f"; opacity: {smooth(seg(p['s'], KMIN+.02, .9)):.2f}" if top else '')
 
 # how each animated part turns its values into CSS
 head_turn = lambda p: p['hd']-p['a']-p['n1']-p['n2']-p.get('extra', 0)
@@ -450,23 +453,36 @@ PARTS = {
 for i in range(10): PARTS[f'p{i}'] = (WR, (lambda i: lambda p: f"transform: rotate({pr_fold(i)*p['fold']:.1f}deg)")(i))
 for k in range(NT): PARTS[f't{k}'] = (TB, (lambda k: lambda p: f"transform: rotate({(3.5-k)*4.6*p['fan']:.1f}deg)")(k))
 
-def frames(name, vals):
-    """@keyframes from evenly spaced samples, dropping samples that repeat their neighbours."""
-    n = len(vals)-1; out = []
-    for k, v in enumerate(vals):
-        if 0 < k < n and vals[k-1] == v == vals[k+1]: continue
-        out.append(f'{100*k/n:.4g}% {{ {v}; }}')
+def frames(name, pts):
+    """@keyframes from (time 0..1, declarations) samples, dropping samples that repeat their neighbours."""
+    n = len(pts)-1; out = []
+    for k, (t, v) in enumerate(pts):
+        if 0 < k < n and pts[k-1][1] == v == pts[k+1][1]: continue
+        out.append(f'{100*t:.3f}% {{ {v}; }}')
     return f'@keyframes {name} {{ ' + ' '.join(out) + ' }'
+def times(fn, n):
+    """Evenly spaced sample times, plus a pair hugging every moment the wing crosses the shoulder line (a step)."""
+    ts = [k/n for k in range(n+1)]
+    for k in range(4000):
+        a, b = k/4000, (k+1)/4000
+        if (fn(a)['s'] >= 0) != (fn(b)['s'] >= 0):
+            for _ in range(30):
+                m = (a+b)/2
+                if (fn(a)['s'] >= 0) != (fn(m)['s'] >= 0): b = m
+                else: a = m
+            ts += [a-.0004, b+.0004]
+    return sorted(ts)
+TF, TR = times(lambda t: fly(t), NF), times(lambda u: rise(u), NR)
 
 css = ['.an-pigeon * { transform-box: view-box; }']
 for cls, (o, fmt) in PARTS.items():
     sel = f'.an-pigeon .pigeon-{cls}'
-    fl = [fmt(fly(k/NF)) for k in range(NF+1)]; ri = [fmt(rise(k/NR)) for k in range(NR+1)]
-    assert ri[0] == fmt(REST) and ri[-1] == fl[0] == fl[-1], cls
+    fl = [(t, fmt(fly(t))) for t in TF]; ri = [(u, fmt(rise(u))) for u in TR]
+    assert ri[0][1] == fmt(REST) and ri[-1][1] == fl[0][1] == fl[-1][1], cls
     css.append(f'{sel} {{ transform-origin: {o[0]}px {o[1]}px; {fmt(REST)}; }}')
-    if len(set(fl)) == 1: css.append(f'.moving {sel} {{ {fl[0]}; }}')
+    if len(set(v for _, v in fl)) == 1: css.append(f'.moving {sel} {{ {fl[0][1]}; }}')
     else: css += [f'.moving {sel} {{ animation: pigeon-{cls}-f {W}s linear infinite; }}', frames(f'pigeon-{cls}-f', fl)]
-    if len(set(ri)) > 1:
+    if len(set(v for _, v in ri)) > 1:
         css += [f'.rising {sel} {{ animation: pigeon-{cls}-r {RT}s linear both; }}', f'.settling {sel} {{ animation: pigeon-{cls}-r {RT}s linear both reverse; }}', frames(f'pigeon-{cls}-r', ri)]
 
 # ---------- the idle loop (S seconds): head-bob, look up, look down, neck-puff with the iridescence flaring ----------
