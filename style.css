@@ -105,6 +105,8 @@ body.raster .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness
   color: #fff; background: rgba(14,8,28,.8); border-radius: 8px; padding: 2px 7px; }
 .pin.self .av { outline: 2px solid #fff; outline-offset: 2px; }
 .pin.away .lbl { color: #c9bfe0; font-weight: 500; }
+#map.far .pin:not(.sel) .lbl { display: none; }                /* zoomed out: names only for the picked person */
+#map.tiny .pin { transform: translate(-50%, -50%) scale(.7); }   /* zoomed far out: smaller pins */
 .pin.sel .av { transform: scale(1.2); }
 
 /* Avatar: chosen icon inside a ring of the chosen colour */
@@ -217,6 +219,8 @@ body.raster .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness
 .av img.an { width: 34px; height: 34px; display: block; border-radius: 50%; }
 .av.sm img.an { width: 26px; height: 26px; }
 .av.lg img.an { width: 56px; height: 56px; }
+#sheet-dot { width: 56px; height: 56px; border-width: 5px; font-size: 28px; }   /* the one-person card shows its animal a little larger */
+#sheet-dot img.an { width: 46px; height: 46px; }
 .icon-opt img.an { width: 34px; height: 34px; display: block; margin: auto; }
 .av:has(img.an) { animation: none; }                          /* the walk itself shows the movement */
 .icon-opt:has(img.an) { height: 48px; }

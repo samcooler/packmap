@@ -42,6 +42,8 @@ const HEARTBEAT_MS = 15_000;
 const FULL_SEND_MS = 60_000;    // the whole record (name, icon, trace) goes at most this often; in between, position only    // upload even when standing still
 const TRAIL_STEP_M = 10;        // add a trace point after moving this far
 const TRAIL_MAX = 250;
+const NAMES_ZOOM = 16;         // people's names show at this zoom and closer
+const SMALL_PINS_ZOOM = 13;    // further out than this (about 3 miles across a phone), pins are drawn smaller
 const FIREBASE_V = '10.14.1';
 const MAPLIBRE = 'https://unpkg.com/maplibre-gl@4.7.1/dist';
 
@@ -51,22 +53,41 @@ const okColor = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#ffffff');
 const okIcon = (i) => (ICONS.includes(i) ? i : EMOJI[0]);   // only known icons are ever drawn
 const animalOf = (i) => (i[0] === '@' ? i.slice(1) : null);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-// What to draw for an icon. clip: 'walk' or 'sit' (moving pictures), or 'still'.
-const iconHtml = (i, clip = 'still') => {
+// What to draw for an icon. clip: 'walk' or 'sit' (moving pictures), or 'still'. big: the sharper set, for the
+// one-person card and the icon preview (pins and lists use the small set).
+// A moving picture is a few hundred KB, so until it has arrived the tiny still frame stands in: see showLoops.
+const loopReady = new Set(), loopLoads = new Map();
+const iconHtml = (i, clip = 'still', big = false) => {
   const a = animalOf(i);
-  return a ? `<img class="an" src="animals/${a}-${calm.matches ? 'still' : clip}.webp" alt="" draggable="false">` : i;
+  if (!a) return i;
+  const url = (c) => `animals/${a}-${c}${big ? '-lg' : ''}.webp`;
+  const loop = calm.matches || clip === 'still' ? null : url(clip);
+  return loop && loopReady.has(loop) ? `<img class="an" src="${loop}" alt="" draggable="false">`
+    : `<img class="an" src="${url('still')}"${loop ? ` data-loop="${loop}"` : ''} alt="" draggable="false">`;
 };
+/** Swap each stand-in still under el for its moving picture once that has downloaded and decoded. */
+function showLoops(el) {
+  for (const img of el?.querySelectorAll('img.an[data-loop]') || []) {
+    const url = img.dataset.loop;
+    if (!loopLoads.has(url)) {
+      const pre = new Image(); pre.src = url;
+      loopLoads.set(url, pre.decode().then(() => loopReady.add(url), () => loopLoads.delete(url)));   // failed: try again next time
+    }
+    loopLoads.get(url).then(() => { if (img.isConnected && img.dataset.loop === url) { img.src = url; delete img.dataset.loop; } });
+  }
+}
 const iconText = (i) => (animalOf(i) ? '🐾' : i);              // for plain-text places such as toasts
 const clipFor = (state, fresh) => (!fresh || state === 'off' ? 'still' : state === 'moving' ? 'walk' : 'sit');
-function setIconEl(el, icon, clip = 'still') {                // redraw only on change, so a moving picture is not restarted
-  const key = `${icon}|${clip}`;
-  if (el.dataset.icon !== key) { el.dataset.icon = key; el.firstChild.innerHTML = iconHtml(icon, clip); }
+function setIconEl(el, icon, clip = 'still', big = false) {   // redraw only on change, so a moving picture is not restarted
+  const key = `${icon}|${clip}|${big}`;
+  if (el.dataset.icon !== key) { el.dataset.icon = key; el.firstChild.innerHTML = iconHtml(icon, clip, big); showLoops(el); }
 }
 // Play an animal's stand-up (or, backwards, sit-down) clip once in an <img>, then show its loop.
 // Each play gets a fresh address for the same downloaded file: a browser will not replay a play-once picture it has already shown.
 const moveBlobs = new Map();
 function playMove(img, animal, move, then) {
   if (!img || calm.matches) return;
+  delete img.dataset.loop;                                   // this play decides what the picture shows from here
   const url = `animals/${animal}-${move}.webp`;
   if (!moveBlobs.has(url)) moveBlobs.set(url, fetch(url).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(url)))));
   moveBlobs.get(url).then(async (blob) => {
@@ -313,6 +334,10 @@ function initMap() {
   map.attributionControl.setPrefix(false);
   window.packmapMap = map;   // handy for poking at the map from the browser console
   map.on('click', () => select(null));
+  // Zoomed out, names would cover the map: show only the picked person's until zoomed in to street level.
+  // Zoomed out over several miles, the pictures shrink a little too.
+  const names = () => { const z = map.getZoom(); $('map').classList.toggle('far', z < NAMES_ZOOM); $('map').classList.toggle('tiny', z < SMALL_PINS_ZOOM); };
+  map.on('zoomend', names); names();
   new ResizeObserver(() => map.invalidateSize()).observe($('map'));   // phone rotation, address bar hiding
 }
 
@@ -452,11 +477,19 @@ function renderNow() {
       const shown = move ? ly.clip : clip;
       const sat = ly.sat; if (shown === 'sit') { if (!move) ly.sat = performance.now(); } else ly.sat = 0;
       ly.icon = icon; ly.clip = clip;
+      const oldImg = ly.marker.getElement()?.querySelector('img.an');
       const cls = `pin ${mo.state}${st.fresh ? '' : ' away'}${self ? ' self' : ''}${selected === uid ? ' sel' : ''}${ly.left ? ' left' : ''}`;
       ly.marker.setIcon(L.divIcon({
         className: 'pin-wrap', iconSize: [0, 0],
         html: `<div class="${cls}" style="--c:${color}">${mo.state === 'moving' ? `<i class="hd" style="--h:${mo.heading}deg"></i>` : ''}<span class="av"><span>${iconHtml(icon, shown)}</span></span><span class="lbl">${esc(self ? 'You' : name)}${ago ? ` · ${esc(ago)}` : ''}</span></div>`,
       }));
+      // A pin is redrawn for many small reasons (its label, being selected, the minutes-ago count). Keep the picture
+      // that is already playing when the animal and pose are the same, or its loop restarts and the sitting animals'
+      // grooming and howling, which come late in the loop, would never be seen.
+      const newImg = ly.marker.getElement()?.querySelector('img.an'), pic = `${icon}|${clip}`;   // after a stand-up or sit-down, the pose it ends in
+      if (newImg && oldImg && !move && oldImg.dataset.pic === pic) newImg.replaceWith(oldImg);
+      else if (newImg) newImg.dataset.pic = pic;
+      showLoops(ly.marker.getElement());
       if (move) {
         const img = ly.marker.getElement()?.querySelector('img.an'), then = `animals/${animal}-${clip}.webp`;
         // The resting loop may be mid-howl or mid-groom. If it comes back to its plain pose soon, wait for that,
@@ -588,7 +621,7 @@ function renderSheet(list) {
   const x = list.find((y) => y.uid === selected);
   $('sheet').hidden = !x;
   if (!x) { moreFor = null; return; }
-  $('sheet-dot').style.setProperty('--c', x.color); setIconEl($('sheet-dot'), x.icon, clipFor(x.mo.state, x.st.fresh));
+  $('sheet-dot').style.setProperty('--c', x.color); setIconEl($('sheet-dot'), x.icon, clipFor(x.mo.state, x.st.fresh), true);
   $('sheet-dot').classList.toggle('gone', !x.st.fresh); $('sheet-dot').classList.toggle('going', x.mo.state === 'moving');
   $('sheet-name').textContent = x.self ? `${x.name} (you)` : x.name;
   $('sheet-sub').textContent = subline(x) + (x.m.ac > 25 && x.st.live ? ` · ±${fmtDist(x.m.ac)}` : '');
@@ -683,7 +716,7 @@ function renderMarkSheet(id) {
   $('sheet').hidden = !okMark(m) || !markLayers.has(id);
   if ($('sheet').hidden) return;
   const who = m.u === me.id ? 'you' : String(m.n || '?').slice(0, 20);
-  $('sheet-dot').style.setProperty('--c', okColor(m.c)); setIconEl($('sheet-dot'), okIcon(m.i));
+  $('sheet-dot').style.setProperty('--c', okColor(m.c)); setIconEl($('sheet-dot'), okIcon(m.i), 'still', true);
   $('sheet-dot').classList.remove('gone', 'going');
   $('sheet-name').textContent = `⭐ ${String(m.x || '').slice(0, NOTE_MAX) || 'Starred spot'}`;
   const n = scents(m);
@@ -958,7 +991,7 @@ function pickers(prefix, onPick) {
     b.type = 'button'; b.className = `${cls}${on ? ' on' : ''}`; b.setAttribute('aria-label', label);
     return b;
   };
-  const preview = () => { prev.style.setProperty('--c', me.color); setIconEl(prev, me.icon, 'sit'); };
+  const preview = () => { prev.style.setProperty('--c', me.color); setIconEl(prev, me.icon, 'sit', true); };
   const draw = () => {
     preview();
     iconBox.replaceChildren(...ICONS.map((ic) => {

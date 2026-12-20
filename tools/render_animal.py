@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Turn an animal's animated SVG (tools/animals/NAME.svg) into the small animation files the app plays:
 animals/NAME-walk.webp and NAME-sit.webp (looping), NAME-rise.webp and NAME-settle.webp (standing up and sitting down,
-played once) and NAME-still.webp (one frame, for offline people).
+played once) and NAME-still.webp (one frame, for offline people). These are SMALL px square, for map pins and lists.
+NAME-walk-lg, NAME-sit-lg and NAME-still-lg.webp are LARGE px, for the one-person card and the icon picker's preview.
 
 The SVGs are far too detailed to animate live on a phone, so each frame is drawn once here with headless Chrome.
 Usage: python3 tools/render_animal.py wolf [dog ...]      Needs Google Chrome, ImageMagick (magick) and img2webp.
@@ -9,7 +10,8 @@ Usage: python3 tools/render_animal.py wolf [dog ...]      Needs Google Chrome, I
 import pathlib, re, subprocess, sys, tempfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
-PX, COLS = 240, 4             # frame size in pixels; frames captured per screenshot
+PX, COLS = 240, 4             # capture size in pixels; frames captured per screenshot
+SMALL, LARGE = 96, 168        # sizes written: pins draw at 34 px and the card at 56 px, so about 3x for sharp phone screens
 WALK_FPS, SIT_FPS = 16, 10
 CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
@@ -49,6 +51,11 @@ for (const c of document.querySelectorAll('div')) for (const a of c.getAnimation
             alpha = subprocess.run(['magick', str(f), '-crop', f'{PX}x{PX // 6}+0+{PX - PX // 6}', '-alpha', 'extract', '-format', '%[fx:mean]', 'info:'],
                                    check=True, capture_output=True, text=True).stdout
             if float(alpha) < .002: sys.exit(f'{name}: frame {f.name} lost its bottom strip; run again')
+        def sized(files, px):
+            # Scale each captured frame down once; a sharp downscale keeps the outlines crisp at the size drawn.
+            d = tmp / f's{px}'; d.mkdir(exist_ok=True)
+            subprocess.run(['magick', 'mogrify', '-path', str(d), '-filter', 'Lanczos', '-resize', f'{px}x{px}', *map(str, files)], check=True)
+            return [d / f.name for f in files]
         def anim(files, ms, dest, loop=0, hold=0):
             # hold: keep the last frame up this long (ms), so a play-once move never snaps back to its first frame
             # while the page is still switching to the next animation.
@@ -56,13 +63,16 @@ for (const c of document.querySelectorAll('div')) for (const a of c.getAnimation
             if hold: args = ['-d', str(round(ms)), *map(str, files[:-1]), '-d', str(hold), str(files[-1])]
             subprocess.run(['img2webp', '-loop', str(loop), '-lossy', '-q', '72', '-m', '6', '-min_size', *args, '-o', str(dest)],
                            check=True, capture_output=True)
-        anim(pngs[:nw], walk_s * 1000 / nw, out / f'{name}-walk.webp')
-        anim(pngs[nw:nw + ns], sit_s * 1000 / ns, out / f'{name}-sit.webp')
-        rise = pngs[nw + ns:]
-        anim(rise, rise_s * 1000 / nr, out / f'{name}-rise.webp', loop=1, hold=5000)
-        anim(rise[::-1], rise_s * 1000 / nr, out / f'{name}-settle.webp', loop=1, hold=5000)
-        subprocess.run(['cwebp', '-quiet', '-q', '80', str(pngs[nw]), '-o', str(out / f'{name}-still.webp')], check=True)
-    for k in ('walk', 'sit', 'rise', 'settle', 'still'):
+        for px, tag in ((SMALL, ''), (LARGE, '-lg')):
+            f = sized(pngs, px)
+            anim(f[:nw], walk_s * 1000 / nw, out / f'{name}-walk{tag}.webp')
+            anim(f[nw:nw + ns], sit_s * 1000 / ns, out / f'{name}-sit{tag}.webp')
+            subprocess.run(['cwebp', '-quiet', '-q', '80', str(f[nw]), '-o', str(out / f'{name}-still{tag}.webp')], check=True)
+            if not tag:   # standing up and sitting down only play on map pins
+                rise = f[nw + ns:]
+                anim(rise, rise_s * 1000 / nr, out / f'{name}-rise.webp', loop=1, hold=5000)
+                anim(rise[::-1], rise_s * 1000 / nr, out / f'{name}-settle.webp', loop=1, hold=5000)
+    for k in ('walk', 'sit', 'rise', 'settle', 'still', 'walk-lg', 'sit-lg', 'still-lg'):
         f = out / f'{name}-{k}.webp'; print(f'{f.relative_to(root)}  {f.stat().st_size // 1024} KB')
 
 for n in sys.argv[1:]:

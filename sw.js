@@ -3,7 +3,7 @@
 const SHELL = 'packmap-shell-v1';
 const LIBS = 'packmap-libs-v1';
 const TILES = 'packmap-tiles-v1';
-const ART = 'packmap-animals-v1';   // the animal pictures are big and never change: bump this name if they are redrawn
+const ART = 'packmap-animals-v2';   // the animal pictures are big and never change: bump this name if they are redrawn
 const TILE_LIMIT = 1500;
 const NET_WAIT_MS = 3500;   // on a weak signal, open from the cache after this long rather than waiting for the network
 
