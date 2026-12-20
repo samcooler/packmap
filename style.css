@@ -157,10 +157,13 @@ body.raster .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness
 #btn-mark { display: grid; place-items: center; padding: 0; }
 #btn-mark svg { width: 26px; height: 26px; fill: #ffd24a; filter: drop-shadow(0 0 4px rgba(255,200,60,.7)); }
 .mark { position: absolute; left: 0; top: 0; pointer-events: auto; }
-.mark .star { position: absolute; left: -19px; top: -19px; width: 38px; height: 38px;
-  filter: drop-shadow(0 0 6px rgba(255,196,50,.95)) drop-shadow(0 1px 1px #000); animation: twinkle 2.8s ease-in-out infinite; }
-.mark .star svg { width: 100%; height: 100%; fill: #ffd24a; stroke: #fff3c4; stroke-width: 1; stroke-linejoin: round; }
-.mark .lbl { position: absolute; top: 20px; left: 0; transform: translateX(-50%); white-space: nowrap; font-size: 12px;
+/* Size, colour, outline and glow come from the star's scent count (scentStyle in app.js) */
+.mark .star { position: absolute; left: calc(var(--sz, 38px) / -2); top: calc(var(--sz, 38px) / -2);
+  width: var(--sz, 38px); height: var(--sz, 38px);
+  filter: drop-shadow(0 0 var(--glow, 6px) var(--gc, rgba(255,196,50,.95))) drop-shadow(0 1px 1px #000); animation: twinkle 2.8s ease-in-out infinite; }
+.mark .star svg { width: 100%; height: 100%; fill: var(--fill, #ffd24a); stroke: var(--edge, #fff3c4);
+  stroke-width: var(--sw, 1); stroke-linejoin: round; }
+.mark .lbl { position: absolute; top: calc(var(--sz, 38px) / 2 + 1px); left: 0; transform: translateX(-50%); white-space: nowrap; font-size: 12px;
   font-weight: 600; color: #ffe9a8; background: rgba(14,8,28,.8); border-radius: 8px; padding: 2px 7px; }
 .mark.sel .star { transform: scale(1.3); animation: none; }
 @keyframes twinkle { 0%, 100% { transform: scale(1) rotate(0); } 50% { transform: scale(1.12) rotate(8deg); } }

@@ -561,6 +561,14 @@ const lastMarkKey = () => `packmap.lastMark.${gid}`;
 const scents = (m) => 1 + Object.values(m.s || {}).reduce((n, v) => n + (Number(v) > 0 ? Math.min(Number(v), 1e4) : 0), 0);
 const markAge = (m, now) => now - Math.max(Number(m.t) || 0, Number(m.ls) || 0);   // a fresh scent keeps a star alive
 const scentKey = (id) => `packmap.scent.${gid}.${id}`;
+/** A star's look as a strength meter: more scent marks make it bigger, brighter, bolder and more orange.
+ *  Full strength at 16 marks; each doubling is a clear step up (1, 2, 4, 8, 16). */
+function scentStyle(n) {
+  const k = Math.min(1, Math.log2(Math.max(1, n)) / 4), mix = (a, b) => a + (b - a) * k;
+  return [`--sz:${mix(38, 62).toFixed(0)}px`, `--fill:hsl(${mix(46, 22).toFixed(0)} 100% ${mix(64, 56).toFixed(0)}%)`,
+    `--edge:hsl(${mix(48, 38).toFixed(0)} 100% ${mix(88, 80).toFixed(0)}%)`, `--sw:${mix(1, 2.4).toFixed(1)}`,
+    `--glow:${mix(6, 18).toFixed(0)}px`, `--gc:hsl(${mix(44, 24).toFixed(0)} 100% 58% / ${mix(.9, 1).toFixed(2)})`].join(';');
+}
 
 function renderMarks() {
   if (!map || !store) return;
@@ -591,7 +599,7 @@ function renderMarks() {
       const lbl = [note && esc(note), n > 1 && `🐾 ${n}`].filter(Boolean).join(' · ');
       ly.marker.setIcon(L.divIcon({
         className: 'pin-wrap', iconSize: [0, 0],
-        html: `<div class="mark${sel ? ' sel' : ''}"><span class="star">${STAR_SVG}</span>${lbl ? `<span class="lbl">${lbl}</span>` : ''}</div>`,
+        html: `<div class="mark${sel ? ' sel' : ''}" style="${scentStyle(n)}"><span class="star">${STAR_SVG}</span>${lbl ? `<span class="lbl">${lbl}</span>` : ''}</div>`,
       }));
     }
   }
