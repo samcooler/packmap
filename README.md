@@ -68,6 +68,19 @@ The button configures OwnTracks to post its location straight into that person's
   into OwnTracks by hand: mode **HTTP**, and the URL
   `https://<databaseURL>/groups/<pack code>/ot/<member id>.json?print=silent`.
 
+## Tech stack
+
+1. **Frontend:** plain HTML, CSS and JavaScript, with no build step and no framework (`index.html`, `style.css`, `app.js`).
+2. **PWA:** a service worker (`sw.js`) with network-first app files and cache-first libraries, map tiles and art; installs to the home screen and works on bad signal.
+3. **Map:** Leaflet 1.9.4 for pins, traces and the festival mask, over a MapLibre GL vector basemap (OpenFreeMap tiles, custom night style in `map-style.json`), with OpenStreetMap raster tiles as a fallback.
+4. **Backend:** Firebase Realtime Database (SDK 10.14.1 from gstatic) holds members, traces, stars, pings and pack settings, with live updates per member.
+5. **Auth:** Firebase anonymous sign-in on each device, used only for pack ownership.
+6. **Security:** `database.rules.json` validates every field; pack settings are owner-only, and a secret owner link restores ownership.
+7. **Hosting:** Firebase Hosting (packmap-b07c5.web.app and the custom domain), deployed with `npx firebase-tools deploy`.
+8. **Location:** the browser's Geolocation API while the app is open, plus OwnTracks for screen-off tracking; traces are tidied before they are drawn.
+9. **Art:** animated WebP animal characters rendered from SVGs by `tools/render_animal.py` (headless Chrome, ImageMagick, img2webp), in a small set for pins and a large set for the card and picker.
+10. **Demo and sound:** demo mode (`firebaseConfig = null`) runs on localStorage and BroadcastChannel with pretend friends; Web Audio plays the chime and howl pings.
+
 ## How it works
 
 - `app.js`: everything. Map, location, live sync, UI.
@@ -103,13 +116,19 @@ or dashes), which gives a link like `packmap.samcooler.com/#howl-2026` but can b
 
 ## Pack owners
 
-Whoever starts a pack owns it, and only owners can change pack-wide settings (currently the ping sound).
+Whoever starts a pack owns it, and only owners can change pack-wide settings (the ping sound, the outline, and how
+long offline people stay visible).
 Each device signs in anonymously with Firebase in the background, and the database rules check that
 identity. Ownership therefore belongs to a browser on a device, not to a person:
 
-- An owner can tap anyone on the map and choose **Make pack owner** to add another owner. Do this for
-  your own second device or home-screen icon, which count as separate devices.
-- Clearing the browser's site data loses that device's ownership.
+- An owner can tap anyone on the map and choose **More**, then **Make pack owner**, to add another owner. Do this
+  for your own second device or home-screen icon, which count as separate devices.
+- Clearing the browser's site data loses that device's ownership. As a backstop, an owner can make a secret
+  **Owner recovery link** in Settings and save it somewhere private: opening it on any device makes that device
+  an owner. Making a new link cancels the old one. The secret is kept where nobody can read it, and the database
+  rules check it.
+- The Firebase console ignores the rules, so the project's admin can always add an owner under
+  `groups/<pack code>/meta/owners`.
 - A pack with no owner (ones made before this feature) goes to the first person who changes its settings.
 
 ## Limits
