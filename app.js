@@ -873,6 +873,7 @@ function drawOverlay() {
   overlayLayer?.remove(); overlayLayer = null;
   const o = OVERLAYS[packMeta.overlay];
   $('set-overlay').value = o ? packMeta.overlay : '';
+  $('btn-area').hidden = !o;
   if (!o || !map) return;
   if (!map.getPane('mask')) {
     map.createPane('mask').style.zIndex = 250;   // above the map, below traces and people
@@ -902,6 +903,12 @@ function fitAll() {
   if (o) pts.push(...o.points.map(([la, lo]) => L.latLng(la, lo)));
   if (pts.length > 1) map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [30, 90], paddingBottomRight: [30, 150], maxZoom: 17 });
   else if (pts.length) map.setView(pts[0], 16);
+}
+
+/** Show just the pack's outline, such as the festival area. */
+function fitArea() {
+  const o = OVERLAYS[packMeta.overlay];
+  if (o) map.fitBounds(L.latLngBounds(o.points), { paddingTopLeft: [20, 90], paddingBottomRight: [70, 110] });   // clear of the buttons on the right
 }
 
 // On opening, the view keeps fitting the pack and its outline as they load (the outline, friends arriving one by one,
@@ -1159,6 +1166,7 @@ function wireUi() {
   $('people-close').onclick = () => { $('people').hidden = true; };
   $('people').onclick = (e) => { if (e.target === $('people')) $('people').hidden = true; };
   $('btn-fit').onclick = fitAll;
+  $('btn-area').onclick = fitArea;
   $('btn-ping').onclick = sendPing;
   $('btn-mark').onclick = startMark;
   $('note-text').maxLength = NOTE_MAX;

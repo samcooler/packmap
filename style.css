@@ -164,6 +164,7 @@ body.raster .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness
 
 /* Starred spots */
 #btn-mark { display: grid; place-items: center; padding: 0; }
+#btn-area svg { width: 26px; height: 26px; fill: rgba(201,162,255,.22); stroke: #fff; stroke-width: 1.8; stroke-linejoin: round; }
 #btn-mark svg { width: 26px; height: 26px; fill: #ffd24a; filter: drop-shadow(0 0 4px rgba(255,200,60,.7)); }
 .mark { position: absolute; left: 0; top: 0; pointer-events: auto; }
 /* Size, colour, outline and glow come from the star's scent count (scentStyle in app.js) */
