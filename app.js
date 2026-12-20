@@ -880,7 +880,11 @@ function drawOverlay() {
     // Leaflet draws shapes only a little past the screen edge and redraws them when a pan ends, so newly revealed
     // map showed undimmed (lighter) until then. The mask gets a whole screen of margin and is redrawn while moving.
     maskRenderer = L.svg({ pane: 'mask', padding: 1 });
-    map.on('move', L.Util.throttle(() => { if (maskRenderer._map) maskRenderer._update(); }, 120));
+    // Only while panning: mid-pinch the zoom is in between, the shapes are not yet worked out for it, and redrawing then
+    // scaled the outline out of step with the map. Leaflet scales it smoothly through a zoom by itself.
+    map.on('move', L.Util.throttle(() => {
+      if (maskRenderer._map && !map._animatingZoom && map.getZoom() === maskRenderer._zoom) maskRenderer._update();
+    }, 120));
   }
   const world = [[-89, -540], [89, -540], [89, 540], [-89, 540]];
   overlayLayer = L.layerGroup([
