@@ -16,6 +16,9 @@
           "overlay": {
             ".validate": "newData.isString() && newData.val().length <= 30"
           },
+          "hideAfter": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10080"
+          },
           "$other": {
             ".validate": false
           }

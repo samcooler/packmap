@@ -36,6 +36,9 @@ const OVERLAYS = {
 };
 // How far away a howl (ping) can come from and still sound on this phone. Metres; 0 = never.
 const HEAR_ANY = 1e9, HEARS = [HEAR_ANY, 1609, 805, 304, 152, 0];   // 1 mi, ½ mi, 1000 ft, 500 ft
+// Pack-wide (owners choose): people offline longer than this are hidden from everyone's map and lists. 0 = never.
+const HIDE_AFTERS = [[15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours'], [720, '12 hours'], [1440, '1 day'], [0, 'Never (each person\'s own choice)']];
+const hideAfterMin = () => (Number.isFinite(packMeta.hideAfter) ? packMeta.hideAfter : 60);
 const TTLS = [[0, 'Disappear right away'], [15, '15 minutes'], [60, '1 hour'], [240, '4 hours'], [720, '12 hours']];
 const STALE_MS = 45_000;        // no update for this long = treated as having left
 const BG_FRESH_MS = 180_000;   // a screen-off fix newer than this still counts as "here"
@@ -392,11 +395,12 @@ function maybeClaim() {
 
 function refreshOwnerUi() {
   const mine = isOwner(), free = !owners().length;
-  $('set-sound').disabled = $('set-overlay').disabled = !myAuth || !(mine || free);
+  $('set-sound').disabled = $('set-overlay').disabled = $('set-hide').disabled = !myAuth || !(mine || free);
+  $('set-hide').value = hideAfterMin();
   $('owner-note').textContent = !myAuth ? 'Connecting…'
-    : mine ? 'You are an owner of this pack. Only owners can change these two. To add another owner, tap them on the map, then More.'
+    : mine ? 'You are an owner of this pack. Only owners can change these three. To add another owner, tap them on the map, then More.'
       : free ? 'This pack has no owner yet. Changing these makes you its owner.'
-        : 'Only the pack\'s owner can change these two.';
+        : 'Only the pack\'s owner can change these three.';
 }
 
 /** What everyone should see for a member right now: live, away (with age), or hidden. */
@@ -405,6 +409,7 @@ function statusOf(uid, m, now) {
   const age = Math.max(0, now - (m.t || 0));
   if (m.live && !m.bg && age < STALE_MS) return { live: true, fresh: true, age };
   if (age > keepMin(m) * 60000) return null;
+  if (hideAfterMin() && age > hideAfterMin() * 60000) return null;   // the pack's own limit, set by its owners
   return { live: false, bg: !!m.bg, fresh: !!m.bg && age < BG_FRESH_MS, age };
 }
 
@@ -1168,6 +1173,12 @@ function wireUi() {
       .catch(() => { undo(); toast('Only the pack owner can change this'); });
   };
   $('set-sound').onchange = (e) => { const was = packSound; setPackSound(e.target.value); setPack({ sound: packSound }, () => setPackSound(was)); };
+  $('set-hide').replaceChildren(...HIDE_AFTERS.map(([v, t]) => new Option(t, v)));
+  $('set-hide').onchange = (e) => {
+    const was = packMeta.hideAfter;
+    packMeta = { ...packMeta, hideAfter: Number(e.target.value) }; render();
+    setPack({ hideAfter: packMeta.hideAfter }, () => { packMeta = { ...packMeta, hideAfter: was }; render(); $('set-hide').value = hideAfterMin(); });
+  };
   $('set-overlay').replaceChildren(new Option('None', ''), ...Object.entries(OVERLAYS).map(([k, o]) => new Option(o.name, k)));
   $('set-overlay').onchange = (e) => {
     const was = packMeta.overlay || '';
