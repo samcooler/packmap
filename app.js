@@ -8,7 +8,7 @@ const ANIMALS = { wolf: 1000, dog: 1000, cat: 1000, raccoon: 1000, possum: 1000,
 const EMOJI = ['🐺', '🦊', '🐻', '🐼', '🐯', '🦁', '🐸', '🐙', '🦉', '🦇', '🦄', '🐝', '🦋', '🐢', '🐬', '🦖', '🐧', '🦩', '👽', '🤖', '👻', '💀', '🎃', '🍄', '🌵', '🌈', '🔥', '⚡', '⭐', '🌙', '💎', '🍕', '🎈', '🎧', '🚀'];
 const ICONS = [...Object.keys(ANIMALS).map((a) => `@${a}`), ...EMOJI];
 const SOUNDS = [['chime', 'Chime'], ['howl', 'Wolf howl']];   // ping sounds a pack can use
-const MARK_COOLDOWN_MS = 20 * 60_000;   // one pin per person per this long
+const MARK_COOLDOWN_MS = 2 * 60_000;    // one pin per person per this long
 const UNDO_MS = 20_000;                 // how long the Undo button stays after dropping a star
 const NOTE_MAX = 50;                    // longest note on a pin
 const STAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l3.1 6.5 7.1.9-5.2 4.9 1.3 7-6.3-3.4-6.3 3.4 1.3-7L1.8 9.2l7.1-.9z"/></svg>';
