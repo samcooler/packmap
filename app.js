@@ -369,7 +369,10 @@ let renderQueued = false;
 function render() {
   if (renderQueued) return;
   renderQueued = true;
-  requestAnimationFrame(() => { renderQueued = false; renderNow(); });
+  const run = () => { if (renderQueued) { renderQueued = false; renderNow(); } };
+  requestAnimationFrame(run);
+  // Some embedded or power-saving views stop animation frames while still showing the page: never let that freeze the map.
+  setTimeout(() => { if (!document.hidden) run(); }, 250);
 }
 
 function renderNow() {
@@ -688,10 +691,29 @@ function drawOverlay() {
   ]).addTo(map);
 }
 
+/** Show everyone in the pack, and the pack's outline if it has one. Room is left for the top bar and the people below. */
 function fitAll() {
   const pts = [...layers.values()].map((l) => l.marker.getLatLng());
-  if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.25), { maxZoom: 17 });
+  const o = OVERLAYS[packMeta.overlay];
+  if (o) pts.push(...o.points.map(([la, lo]) => L.latLng(la, lo)));
+  if (pts.length > 1) map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [30, 90], paddingBottomRight: [30, 150], maxZoom: 17 });
   else if (pts.length) map.setView(pts[0], 16);
+}
+
+// On opening, the view keeps fitting the pack and its outline as they load (the outline, friends arriving one by one,
+// your own fix, which can take a while outdoors). It stops when you touch the screen, or a few seconds after your
+// first fix, so it never jumps once you are looking around.
+let autoFit = false, autoFitTimer = null;
+const stopAutoFit = () => { autoFit = false; clearTimeout(autoFitTimer); };
+function startAutoFit() {
+  autoFit = true;
+  for (const ev of ['pointerdown', 'wheel', 'keydown']) document.addEventListener(ev, stopAutoFit, { capture: true, once: true, passive: true });
+  setTimeout(stopAutoFit, 45_000);   // no location at all: stop anyway
+}
+function autoFitSoon() {
+  if (!autoFit) return;
+  clearTimeout(autoFitTimer);
+  autoFitTimer = setTimeout(() => { if (autoFit) fitAll(); }, 400);   // after the next redraw has placed everyone
 }
 
 // ---------- location + publishing ----------
@@ -707,7 +729,7 @@ function onPosition(la, lo, ac) {
     trail = trail.filter((p) => p[2] > cutoff).slice(-TRAIL_MAX);
     save(trailKey(), trail);
   }
-  if (firstFix) { firstFix = false; map.setView([pos.la, pos.lo], 16); store.startBots?.(pos); setTimeout(fitAll, 600); }
+  if (firstFix) { firstFix = false; store.startBots?.(pos); autoFitSoon(); setTimeout(stopAutoFit, 8000); }
   render();
   schedulePublish();
 }
@@ -1062,6 +1084,7 @@ async function main() {
   banner('net', null);
   if (store.demo) banner('demo', 'Demo mode: not connected yet, friends shown are pretend');
   for (const id of ['topbar', 'fabs', 'bottom']) $(id).hidden = false;
+  startAutoFit();
 
   const watch = (uid) => { if (!watched.has(uid)) { watched.add(uid); store.watchTrack(uid, onTrack); } };
   watch(me.id);
@@ -1076,6 +1099,7 @@ async function main() {
       }
     }
     render();
+    autoFitSoon();
   });
   store.onConnection((ok) => {
     connected = ok;
@@ -1084,7 +1108,7 @@ async function main() {
   });
 
   if (newPackSound) save(createdKey(), { sound: newPackSound });        // remember that this device started the pack
-  store.onMeta((m) => { packMeta = m || {}; setPackSound(packMeta.sound); drawOverlay(); maybeClaim(); refreshOwnerUi(); render(); });
+  store.onMeta((m) => { packMeta = m || {}; setPackSound(packMeta.sound); drawOverlay(); maybeClaim(); refreshOwnerUi(); render(); autoFitSoon(); });
   store.onMarks((all) => { marks = all || {}; render(); });
   store.whoami().then((a) => { myAuth = a; maybeClaim(); refreshOwnerUi(); publish(true); render(); });
   store.onPings(onPings);
