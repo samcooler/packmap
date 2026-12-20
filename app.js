@@ -52,7 +52,6 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const okColor = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#ffffff');
 const okIcon = (i) => (ICONS.includes(i) ? i : EMOJI[0]);   // only known icons are ever drawn
 const animalOf = (i) => (i[0] === '@' ? i.slice(1) : null);
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
 // What to draw for an icon. clip: 'walk' or 'sit' (moving pictures), or 'still'. big: the sharper set, for the
 // one-person card and the icon preview (pins and lists use the small set).
 // A moving picture is a few hundred KB, so until it has arrived the tiny still frame stands in: see showLoops.
@@ -61,7 +60,8 @@ const iconHtml = (i, clip = 'still', big = false) => {
   const a = animalOf(i);
   if (!a) return i;
   const url = (c) => `animals/${a}-${c}${big ? '-lg' : ''}.webp`;
-  const loop = calm.matches || clip === 'still' ? null : url(clip);
+  // Always animated, even when the phone asks for less motion (battery saver does): the characters are the point.
+  const loop = clip === 'still' ? null : url(clip);
   return loop && loopReady.has(loop) ? `<img class="an" src="${loop}" alt="" draggable="false">`
     : `<img class="an" src="${url('still')}"${loop ? ` data-loop="${loop}"` : ''} alt="" draggable="false">`;
 };
@@ -70,8 +70,12 @@ function showLoops(el) {
   for (const img of el?.querySelectorAll('img.an[data-loop]') || []) {
     const url = img.dataset.loop;
     if (!loopLoads.has(url)) {
-      const pre = new Image(); pre.src = url;
-      loopLoads.set(url, pre.decode().then(() => loopReady.add(url), () => loopLoads.delete(url)));   // failed: try again next time
+      // Ready once it has downloaded. Decoding ahead only avoids a blank instant, and some phones refuse to
+      // pre-decode a moving picture, so a failed decode must not keep the still frame up for good.
+      const pre = new Image();
+      const got = new Promise((ok, no) => { pre.onload = ok; pre.onerror = no; });
+      pre.src = url;
+      loopLoads.set(url, got.then(() => pre.decode().catch(() => {})).then(() => loopReady.add(url), () => loopLoads.delete(url)));   // failed download: try again next time
     }
     loopLoads.get(url).then(() => { if (img.isConnected && img.dataset.loop === url) { img.src = url; delete img.dataset.loop; } });
   }
@@ -86,7 +90,7 @@ function setIconEl(el, icon, clip = 'still', big = false) {   // redraw only on 
 // Each play gets a fresh address for the same downloaded file: a browser will not replay a play-once picture it has already shown.
 const moveBlobs = new Map();
 function playMove(img, animal, move, then) {
-  if (!img || calm.matches) return;
+  if (!img) return;
   delete img.dataset.loop;                                   // this play decides what the picture shows from here
   const url = `animals/${animal}-${move}.webp`;
   if (!moveBlobs.has(url)) moveBlobs.set(url, fetch(url).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(url)))));
