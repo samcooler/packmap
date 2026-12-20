@@ -150,7 +150,12 @@ body.raster .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness
 @keyframes ping-ring { 0% { transform: scale(1); opacity: .95; } 100% { transform: scale(6.5); opacity: 0; } }
 .ping.long i { animation-duration: 2.6s; animation-iteration-count: 3; }
 #owner-note { margin: 6px 0 0; }
-#sheet-owner { margin-top: 10px; }
+#sheet-more { margin-top: 10px; }
+#sheet-more summary { list-style: none; cursor: pointer; text-align: center; font-size: 13px; color: var(--dim, #aaa); padding: 4px; }
+#sheet-more summary::-webkit-details-marker { display: none; }
+#sheet-more summary::after { content: ' ▾'; }
+#sheet-more[open] summary::after { content: ' ▴'; }
+#sheet-owner { margin-top: 6px; }
 .card select:disabled { opacity: .55; }
 
 /* Starred spots */

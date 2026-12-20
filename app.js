@@ -296,7 +296,7 @@ function refreshOwnerUi() {
   const mine = isOwner(), free = !owners().length;
   $('set-sound').disabled = $('set-overlay').disabled = !myAuth || !(mine || free);
   $('owner-note').textContent = !myAuth ? 'Connecting…'
-    : mine ? 'You are an owner of this pack. Only owners can change these two. To add another owner, tap them on the map.'
+    : mine ? 'You are an owner of this pack. Only owners can change these two. To add another owner, tap them on the map, then More.'
       : free ? 'This pack has no owner yet. Changing these makes you its owner.'
         : 'Only the pack\'s owner can change these two.';
 }
@@ -530,21 +530,25 @@ function syncChips(box, els, list) {
   for (const [uid, b] of els) if (!ids.has(uid)) { b.remove(); els.delete(uid); }
 }
 
+let moreFor = null;
 function renderSheet(list) {
   $('sheet-remove').hidden = true; $('sheet-scent').hidden = true;
   if (String(selected).startsWith('mark:')) return renderMarkSheet(selected.slice(5));
   const x = list.find((y) => y.uid === selected);
   $('sheet').hidden = !x;
-  if (!x) return;
+  if (!x) { moreFor = null; return; }
   $('sheet-dot').style.setProperty('--c', x.color); $('sheet-dot').firstChild.textContent = x.icon;
   $('sheet-dot').classList.toggle('gone', !x.st.fresh); $('sheet-dot').classList.toggle('going', x.mo.state === 'moving');
   $('sheet-name').textContent = x.self ? `${x.name} (you)` : x.name;
   $('sheet-sub').textContent = subline(x) + (x.m.ac > 25 && x.st.live ? ` · ±${fmtDist(x.m.ac)}` : '');
   if (okAuth(x.m.au) && isOwner(x.m.au)) $('sheet-sub').textContent += ' · pack owner';
   const canPromote = isOwner() && !x.self && okAuth(x.m.au) && !isOwner(x.m.au);
-  $('sheet-owner').hidden = !canPromote;
+  // Tucked under "More", folded shut whenever a different person is opened, so it is never one stray tap away.
+  if (moreFor !== x.uid) { $('sheet-more').open = false; moreFor = x.uid; }
+  $('sheet-more').hidden = !canPromote;
   $('sheet-owner').onclick = () => {
-    if (!confirm(`Make ${x.name} an owner of this pack? They will be able to change its settings and add other owners.`)) return;
+    $('sheet-more').open = false;
+    if (!confirm(`Make ${x.name} an owner of this pack?\n\nThey will be able to change its settings and add other owners, and this cannot be undone from the app.`)) return;
     store.setMeta({ owners: { [x.m.au]: true } }).then(() => toast(`${x.name} is now an owner`), () => toast('Could not add the owner'));
   };
   $('sheet-dir').hidden = x.self;
@@ -648,7 +652,7 @@ function renderMarkSheet(id) {
   $('sheet-dir').hidden = false;
   $('sheet-dir').href = `https://www.google.com/maps/dir/?api=1&destination=${m.la},${m.lo}&travelmode=walking`;
   $('sheet-center').onclick = () => map.setView([m.la, m.lo], Math.max(map.getZoom(), 17));
-  $('sheet-owner').hidden = true;
+  $('sheet-more').hidden = true; moreFor = null;
   $('sheet-remove').hidden = !(m.u === me.id || isOwner());
   $('sheet-remove').onclick = () => { Promise.resolve(store.removeMark(id)).catch(() => toast('Could not remove the star')); select(null); };
 }
