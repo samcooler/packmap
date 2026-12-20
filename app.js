@@ -158,8 +158,10 @@ const saveMe = () => save('packmap.me', me);
 
 const CODE_RE = /^[a-z0-9_-]{6,40}$/;   // pack codes: random 20-character ones, or ones people choose
 // Accepts #g=code and the shorter #code, so a chosen code is easy to type by hand.
-const gidFromHash = () => { const c = decodeURIComponent(location.hash).replace(/^#(g=)?/, '').toLowerCase(); return CODE_RE.test(c) ? c : null; };
+const gidFromHash = () => { const c = decodeURIComponent(location.hash).replace(/^#(g=)?/, '').split('&')[0].toLowerCase(); return CODE_RE.test(c) ? c : null; };
 let gid = gidFromHash() || load('packmap.group', null);
+// An owner's secret recovery link adds &k=KEY: opening it makes this device an owner. Read once, then cleared from the address.
+const ownerKeyIn = (location.hash.match(/[#&]k=([a-z0-9]{24,64})\b/) || [])[1] || null;
 
 // ---------- helpers ----------
 function dist(a, b) {
@@ -236,6 +238,9 @@ async function firebaseStore(group, uid) {
     scentMark: (id) => db.update(db.ref(d, `groups/${group}/marks/${id}`), { [`s/${uid}`]: db.increment(1), ls: db.serverTimestamp() }),
     onMarks: (f) => db.onValue(db.ref(d, `groups/${group}/marks`), (s) => f(s.val() || {})),
     whoami: () => whoami,
+    // Secret owner link: an owner sets the pack's key (replacing the old one); a device holding it claims ownership.
+    setOwnerKey: (k) => db.set(db.ref(d, `ownerKeys/${group}`), { [k]: true }),
+    claimOwner: async (k) => { const a = await whoami; if (!a) throw new Error('not signed in'); await db.set(db.ref(d, `claims/${group}/${a}`), k); },
     // Pack-wide settings; the rules only accept these from an owner. Owners are written one path each so none is overwritten.
     setMeta: async (m) => {
       await whoami;
@@ -284,6 +289,8 @@ function localStore(group, uid) {
     },
     onMarks: (f) => { marksCb = f; f(load(`${key}.marks`, {})); },
     whoami: () => Promise.resolve(`demo${uid}`),
+    setOwnerKey: async (k) => save(`${key}.ownerKeys`, { [k]: true }),
+    claimOwner: async (k) => { if (!load(`${key}.ownerKeys`, {})[k]) throw new Error('bad key'); },
     setMeta: async (m) => { const old = load(`${key}.meta`, {}); save(`${key}.meta`, { ...old, ...m, owners: { ...old.owners, ...m.owners } }); metaCb(load(`${key}.meta`, {})); },
     onMeta: (f) => { metaCb = f; f(load(`${key}.meta`, {})); },
     ping: () => { const k = `${key}.pings`, all = load(k, {}); all[uid] = { t: Date.now() }; save(k, all); pingCh?.postMessage(1); },
@@ -397,6 +404,7 @@ function refreshOwnerUi() {
   const mine = isOwner(), free = !owners().length;
   $('set-sound').disabled = $('set-overlay').disabled = $('set-hide').disabled = !myAuth || !(mine || free);
   $('set-hide').value = hideAfterMin();
+  $('btn-ownerkey').hidden = !mine;
   $('owner-note').textContent = !myAuth ? 'Connecting…'
     : mine ? 'You are an owner of this pack. Only owners can change these three. To add another owner, tap them on the map, then More.'
       : free ? 'This pack has no owner yet. Changing these makes you its owner.'
@@ -1173,6 +1181,13 @@ function wireUi() {
       .catch(() => { undo(); toast('Only the pack owner can change this'); });
   };
   $('set-sound').onchange = (e) => { const was = packSound; setPackSound(e.target.value); setPack({ sound: packSound }, () => setPackSound(was)); };
+  $('btn-ownerkey').onclick = async () => {
+    if (!confirm('Make a secret owner link for this pack?\n\nOpening it on any phone makes that phone an owner, so keep it somewhere private, like your password manager or notes, and never share it.\n\nAny owner link made before stops working.')) return;
+    const k = randId(32), url = `${inviteUrl()}&k=${k}`;
+    try { await store.setOwnerKey(k); } catch { toast('Could not make the link. Check your connection.'); return; }
+    try { await navigator.clipboard.writeText(url); toast('Owner link copied. Save it somewhere private.'); } catch { /* shown below to copy by hand */ }
+    prompt('Your secret owner link. Save it somewhere private. Anyone who opens it becomes an owner of this pack.', url);
+  };
   $('set-hide').replaceChildren(...HIDE_AFTERS.map(([v, t]) => new Option(t, v)));
   $('set-hide').onchange = (e) => {
     const was = packMeta.hideAfter;
@@ -1330,6 +1345,14 @@ async function main() {
   store.onMeta((m) => { packMeta = m || {}; setPackSound(packMeta.sound); drawOverlay(); maybeClaim(); refreshOwnerUi(); render(); autoFitSoon(); });
   store.onMarks((all) => { marks = all || {}; render(); });
   store.whoami().then((a) => { myAuth = a; maybeClaim(); refreshOwnerUi(); publish(true); render(); });
+  if (ownerKeyIn) {                         // opened from a secret owner link
+    store.whoami().then(async (a) => {
+      if (!a) throw new Error('not signed in');
+      await store.claimOwner(ownerKeyIn);
+      await store.setMeta({ owners: { [a]: true } });
+      toast('You are now an owner of this pack');
+    }).catch(() => toast('That owner link no longer works. An owner may have made a newer one.'));
+  }
   store.onPings(onPings);
   startLocation();
   syncWake();

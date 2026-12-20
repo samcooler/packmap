@@ -4,7 +4,7 @@
       "$gid": {
         ".read": "$gid.matches(/^[a-z0-9_-]{6,40}$/)",
         "meta": {
-          ".write": "auth != null && $gid.matches(/^[a-z0-9_-]{6,40}$/) && (data.child('owners').exists() ? data.child('owners').child(auth.uid).val() === true : newData.child('owners').child(auth.uid).val() === true)",
+          ".write": "auth != null && $gid.matches(/^[a-z0-9_-]{6,40}$/) && ((data.child('owners').exists() ? data.child('owners').child(auth.uid).val() === true : newData.child('owners').child(auth.uid).val() === true) || (root.child('claims').child($gid).child(auth.uid).isString() && root.child('ownerKeys').child($gid).child(root.child('claims').child($gid).child(auth.uid).val()).val() === true))",
           "sound": {
             ".validate": "newData.isString() && newData.val().matches(/^(chime|howl)$/)"
           },
@@ -120,6 +120,22 @@
         },
         "$other": {
           ".validate": false
+        }
+      }
+    },
+    "ownerKeys": {
+      "$gid": {
+        ".write": "auth != null && root.child('groups').child($gid).child('meta').child('owners').child(auth.uid).val() === true",
+        "$key": {
+          ".validate": "$key.matches(/^[a-z0-9]{24,64}$/) && newData.val() === true"
+        }
+      }
+    },
+    "claims": {
+      "$gid": {
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9]{24,64}$/) && root.child('ownerKeys').child($gid).child(newData.val()).val() === true"
         }
       }
     }
