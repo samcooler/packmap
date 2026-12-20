@@ -14,6 +14,7 @@ const NOTE_MAX = 50;                    // longest note on a pin
 const STAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l3.1 6.5 7.1.9-5.2 4.9 1.3 7-6.3-3.4-6.3 3.4 1.3-7L1.8 9.2l7.1-.9z"/></svg>';
 const MARK_KEEP_MS = 3 * 3_600_000;     // pins disappear this long after they were left or last scent-marked
 const SCENT_M = 60;                     // how close you must be to scent-mark a star
+const MARK_GAP_M = 30.5;                // no new star within 100 ft of another: scent-mark that one instead
 const SCENT_COOLDOWN_MS = 5 * 60_000;   // one scent mark per person per star per this long
 // Outlines an owner can switch on for a pack. Points are [lat, lng] corners, joined in order.
 const OVERLAYS = {
@@ -844,7 +845,29 @@ function startMark() {
   const wait = MARK_COOLDOWN_MS - (Date.now() - load(lastMarkKey(), 0));
   if (wait > 0) return toast(`You can leave your next star in ${Math.ceil(wait / 60000)} min`);
   if (!pos) return toast('Still finding your location');
+  if (showNearStar(pos)) return;
   dropMark({ lat: pos.la, lng: pos.lo });
+}
+
+/** The closest star within MARK_GAP_M of a spot, if any. */
+function nearStar(at) {
+  let best = null, bestD = MARK_GAP_M;
+  for (const [id, m] of Object.entries(marks)) {
+    if (!okMark(m)) continue;
+    const d = dist(at, m);
+    if (d <= bestD) { best = id; bestD = d; }
+  }
+  return best;
+}
+
+/** Point to a star already close by, rather than drop a second one on top of it. */
+function showNearStar(at) {
+  const id = nearStar(at);
+  if (!id) return false;
+  map.setView([marks[id].la, marks[id].lo], Math.max(map.getZoom(), 17));
+  select(`mark:${id}`);
+  toast(`There's already a star within ${fmtDist(MARK_GAP_M)}. Scent-mark it instead.`);
+  return true;
 }
 
 function dropMark(latlng) {
@@ -857,7 +880,7 @@ function dropMark(latlng) {
 function saveMark() {
   const at = pendingMark, note = $('note-text').value.trim().slice(0, NOTE_MAX);
   pendingMark = null; $('note').hidden = true;
-  if (!at) return;
+  if (!at || showNearStar({ la: at.lat, lo: at.lng })) return;   // someone else may have dropped one while you typed
   save(lastMarkKey(), Date.now());
   Promise.resolve(store.addMark({ u: me.id, n: me.name, i: me.icon, c: okColor(me.color), la: r5(at.lat), lo: r5(at.lng), x: note }))
     .then((id) => toast('Star dropped', {
