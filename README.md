@@ -73,7 +73,7 @@ The button configures OwnTracks to post its location straight into that person's
 1. **Frontend:** plain HTML, CSS and JavaScript, with no build step and no framework (`index.html`, `style.css`, `app.js`).
 2. **PWA:** a service worker (`sw.js`) with network-first app files and cache-first libraries, map tiles and art; installs to the home screen and works on bad signal.
 3. **Map:** Leaflet 1.9.4 for pins, traces and the festival mask, over a MapLibre GL vector basemap (OpenFreeMap tiles, custom night style in `map-style.json`), with OpenStreetMap raster tiles as a fallback.
-4. **Backend:** Firebase Realtime Database (SDK 10.14.1 from gstatic) holds members, traces, stars, pings and pack settings, with live updates per member.
+4. **Backend:** Firebase Realtime Database (SDK 10.14.1 from gstatic) holds members, traces, marks, pings and pack settings, with live updates per member.
 5. **Auth:** Firebase anonymous sign-in on each device, used only for pack ownership.
 6. **Security:** `database.rules.json` validates every field; pack settings are owner-only, and a secret owner link restores ownership.
 7. **Hosting:** Firebase Hosting (packmap-b07c5.web.app and the custom domain), deployed with `npx firebase-tools deploy`.
@@ -104,13 +104,13 @@ or dashes), which gives a link like `packmap.samcooler.com/#howl-2026` but can b
 - **Staying put:** a steady glowing ring.
 - **Offline:** a smaller dashed ring with a grey icon and how long ago they were last seen.
 
-## Stars and outlines
+## Marks and outlines
 
-- **Stars:** tap the star button to mark the spot where you are standing for the pack, with an optional note of up to
-  50 characters. Tapping a star shows the note, who left it, and directions. One star per person every
-  2 minutes (enforced in the app, not the database); stars disappear after 3 hours, and whoever left one
-  or a pack owner can remove it sooner. For 20 seconds after dropping one there is an Undo
-  button, which also gives the star back.
+- **Marks:** tap the ★ button to mark the spot where you are standing for the pack, in one of six shapes and
+  seven colours, with an optional note of up to 50 characters. Tapping a mark shows the note, who left it, and
+  directions. One mark per person every 2 minutes (enforced in the app, not the database); marks disappear after
+  3 hours, and whoever left one or a pack owner can remove it sooner. For 20 seconds after leaving one there is
+  an Undo button, which also gives the mark back.
 - **Outlines:** a pack owner can switch on a boundary drawn on everyone's map; everything outside it is dimmed. Outlines are defined in
   `OVERLAYS` at the top of `app.js` as lists of `[lat, lng]` corners.
 
