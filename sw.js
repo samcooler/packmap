@@ -38,6 +38,10 @@ async function cacheFirst(e, cacheName, limit) {
   return res;
 }
 
+async function tellUpdated() {
+  for (const c of await self.clients.matchAll({ type: 'window' })) c.postMessage({ type: 'updated' });
+}
+
 async function networkFirst(e) {
   const req = e.request;
   const cache = await caches.open(SHELL);
@@ -53,7 +57,11 @@ async function networkFirst(e) {
   } catch { /* offline: use the cache below */ }
   const hit = await cache.match(req, { ignoreSearch: true });
   if (hit) {
-    e.waitUntil(net.catch(() => {}));   // let a slow download finish, so the next visit is up to date
+    // Let a slow download finish, so the next visit is up to date, and tell the open app if it was a newer version.
+    e.waitUntil(net.then((res) => {
+      const was = hit.headers.get('etag'), now = res.headers.get('etag');
+      if (res.ok && was && now && was !== now) return tellUpdated();
+    }).catch(() => {}));
     return hit;
   }
   return net;                           // nothing cached: keep waiting for the network

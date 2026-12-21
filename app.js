@@ -1461,4 +1461,30 @@ async function main() {
 }
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// ---------- new version on the server ----------
+// Firebase Hosting gives each file an ETag that changes with its content. The app notes them when it opens and looks
+// again now and then; if any has changed, a new version was deployed, and a note offers to reload into it.
+const VERSION_FILES = ['./', 'app.js', 'style.css'];
+let runningVersion = null, lastVersionCheck = 0;
+const showUpdate = () => { $('update').hidden = false; };
+async function checkForUpdate() {
+  if (!$('update').hidden || document.hidden || Date.now() - lastVersionCheck < 60_000) return;
+  lastVersionCheck = Date.now();
+  try {
+    const tags = await Promise.all(VERSION_FILES.map((f) => fetch(f, { method: 'HEAD', cache: 'no-store' })
+      .then((r) => { if (!r.ok) throw new Error(r.status); return r.headers.get('etag') || r.headers.get('last-modified') || ''; })));
+    const v = tags.join('|');
+    if (!runningVersion) runningVersion = v;
+    else if (v !== runningVersion) showUpdate();
+  } catch { /* offline: try again later */ }
+}
+if (location.protocol.startsWith('http')) {
+  $('update-go').onclick = () => location.reload();
+  // Opened from the phone's saved copy on a slow signal: the service worker says when the download it finished is newer.
+  navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type === 'updated') showUpdate(); });
+  document.addEventListener('visibilitychange', checkForUpdate);
+  setInterval(checkForUpdate, 5 * 60_000);
+  checkForUpdate();
+}
 main();
