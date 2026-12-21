@@ -113,10 +113,21 @@
                 ".validate": "newData.isNumber()"
               }
             },
+            "sh": {
+              ".validate": "newData.isString() && newData.val().matches(/^(star|circle|square|triangle|heart|diamond)$/)"
+            },
+            "k": {
+              ".validate": "newData.isString() && newData.val().matches(/^#[0-9a-f]{6}$/)"
+            },
             "$other": {
               ".validate": false
             }
           }
+        },
+        ".write": "!newData.exists() && data.child('seen').isNumber() && data.child('seen').val() < now - 2592000000",
+        "seen": {
+          ".write": "$gid.matches(/^[a-z0-9_-]{6,40}$/)",
+          ".validate": "newData.isNumber() && newData.val() === now"
         },
         "$other": {
           ".validate": false
@@ -125,7 +136,7 @@
     },
     "ownerKeys": {
       "$gid": {
-        ".write": "auth != null && root.child('groups').child($gid).child('meta').child('owners').child(auth.uid).val() === true",
+        ".write": "auth != null && (root.child('groups').child($gid).child('meta').child('owners').child(auth.uid).val() === true || (!newData.exists() && !root.child('groups').child($gid).exists()))",
         "$key": {
           ".validate": "$key.matches(/^[a-z0-9]{24,64}$/) && newData.val() === true"
         }

@@ -1,6 +1,6 @@
 // Packmap service worker: makes the app open instantly and survive bad signal.
 // App files: network first, cached copy as fallback. Libraries and map tiles: cached copy first.
-const SHELL = 'packmap-shell-v1';
+const SHELL = 'packmap-shell-v2';
 const LIBS = 'packmap-libs-v1';
 const TILES = 'packmap-tiles-v1';
 const ART = 'packmap-animals-v2';   // the animal pictures are big and never change: bump this name if they are redrawn
@@ -8,7 +8,7 @@ const TILE_LIMIT = 1500;
 const NET_WAIT_MS = 3500;   // on a weak signal, open from the cache after this long rather than waiting for the network
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['./', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest', 'map-style.json', 'sounds/howl.m4a'])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['./', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest', 'map-style.json', 'sounds/howl.m4a', 'fonts/gaegu-400.woff2', 'fonts/gaegu-700.woff2', 'fonts/permanent-marker-400.woff2', 'fonts/rubik-scribble-400.woff2', 'fonts/special-elite-400.woff2'])).then(() => self.skipWaiting()));
 });
 // Drop caches from older versions of this file, so they do not use up the phone's storage.
 self.addEventListener('activate', (e) => e.waitUntil(

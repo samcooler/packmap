@@ -11,7 +11,20 @@ const SOUNDS = [['chime', 'Chime'], ['howl', 'Wolf howl']];   // ping sounds a p
 const MARK_COOLDOWN_MS = 2 * 60_000;    // one pin per person per this long
 const UNDO_MS = 20_000;                 // how long the Undo button stays after dropping a star
 const NOTE_MAX = 50;                    // longest note on a pin
-const STAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l3.1 6.5 7.1.9-5.2 4.9 1.3 7-6.3-3.4-6.3 3.4 1.3-7L1.8 9.2l7.1-.9z"/></svg>';
+// A star can be drawn as any of these simple shapes, in any of these seven colours. Stored as "sh" and "k".
+const MARK_SHAPES = {
+  star: 'M12 1.8l3.1 6.5 7.1.9-5.2 4.9 1.3 7-6.3-3.4-6.3 3.4 1.3-7L1.8 9.2l7.1-.9z',
+  circle: 'M12 2.4a9.6 9.6 0 1 0 0 19.2 9.6 9.6 0 1 0 0-19.2z',
+  square: 'M3.4 3.4h17.2v17.2H3.4z',
+  triangle: 'M12 2.6 22 20.6H2z',
+  heart: 'M12 21.2C5.6 16.2 2 12.6 2 8.4 2 5.3 4.4 3 7.3 3c1.9 0 3.6 1 4.7 2.6C13.1 4 14.8 3 16.7 3 19.6 3 22 5.3 22 8.4c0 4.2-3.6 7.8-10 12.8z',
+  diamond: 'M12 1.8 21 12l-9 10.2L3 12z',
+};
+const MARK_COLORS = ['#ff5d5d', '#ffa53d', '#ffd24a', '#6be675', '#5aa2ff', '#b18cff', '#ff7ad1'];
+const markShape = (m) => (Object.hasOwn(MARK_SHAPES, m?.sh) ? m.sh : 'star');
+const markColor = (m) => (MARK_COLORS.includes(m?.k) ? m.k : MARK_COLORS[2]);
+const shapeSvg = (sh) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MARK_SHAPES[sh] || MARK_SHAPES.star}"/></svg>`;
+const PACK_KEEP_MS = 30 * 86_400_000;   // a pack nobody has used for this long is wiped by the next visitor
 const MARK_KEEP_MS = 3 * 3_600_000;     // pins disappear this long after they were left or last scent-marked
 const SCENT_M = 60;                     // how close you must be to scent-mark a star
 const MARK_GAP_M = 30.5;                // no new star within 100 ft of another: scent-mark that one instead
@@ -238,6 +251,22 @@ async function firebaseStore(group, uid) {
     // Each person's scent marks on a star are a counter in its own slot, so two people marking at once both count.
     scentMark: (id) => db.update(db.ref(d, `groups/${group}/marks/${id}`), { [`s/${uid}`]: db.increment(1), ls: db.serverTimestamp() }),
     onMarks: (f) => db.onValue(db.ref(d, `groups/${group}/marks`), (s) => f(s.val() || {})),
+    // Stamp the pack as in use. If its last stamp is over a month old, wipe it first (the rules allow that, and only that)
+    // so it starts again empty. Resolves to true when it was wiped.
+    touch: async () => {
+      const seenRef = db.ref(d, `groups/${group}/seen`);
+      let wiped = false;
+      try {
+        const seen = (await db.get(seenRef)).val();
+        if (typeof seen === 'number' && Date.now() + offset - seen > PACK_KEEP_MS) {
+          await db.remove(db.ref(d, `groups/${group}`));
+          wiped = true;
+          whoami.then(() => db.remove(db.ref(d, `ownerKeys/${group}`))).catch(() => {});   // old owner links stop working too
+        }
+      } catch { /* offline, or not expired after all */ }
+      db.set(seenRef, db.serverTimestamp()).catch(() => {});
+      return wiped;
+    },
     whoami: () => whoami,
     // Secret owner link: an owner sets the pack's key (replacing the old one); a device holding it claims ownership.
     setOwnerKey: (k) => db.set(db.ref(d, `ownerKeys/${group}`), { [k]: true }),
@@ -289,6 +318,12 @@ function localStore(group, uid) {
       save(`${key}.marks`, all); marksCb(all);
     },
     onMarks: (f) => { marksCb = f; f(load(`${key}.marks`, {})); },
+    touch: async () => {
+      const wiped = Date.now() - load(`${key}.seen`, Date.now()) > PACK_KEEP_MS;
+      if (wiped) for (const k of ['', '.marks', '.meta', '.pings', '.ownerKeys']) localStorage.removeItem(key + k);
+      save(`${key}.seen`, Date.now());
+      return wiped;
+    },
     whoami: () => Promise.resolve(`demo${uid}`),
     setOwnerKey: async (k) => save(`${key}.ownerKeys`, { [k]: true }),
     claimOwner: async (k) => { if (!load(`${key}.ownerKeys`, {})[k]) throw new Error('bad key'); },
@@ -668,7 +703,7 @@ function renderStarList() {
   const items = [...markLayers.keys()].map((id) => [id, marks[id]]).filter(([, m]) => okMark(m))
     .map(([id, m]) => ({ id, m, d: pos ? dist(pos, m) : null, n: scents(m) }))
     .sort((a, b) => (pos ? a.d - b.d : (Number(b.m.t) || 0) - (Number(a.m.t) || 0)));
-  $('stars-count').textContent = items.length ? `${items.length} star${items.length === 1 ? '' : 's'}${pos ? ', nearest first' : ''}` : 'No stars yet. Tap the star button to leave one where you are.';
+  $('stars-count').textContent = items.length ? `${items.length} mark${items.length === 1 ? '' : 's'}${pos ? ', nearest first' : ''}` : 'No marks yet. Tap the ★ button to leave one where you are.';
   const box = $('stars-list');
   items.forEach((x, i) => {
     let b = starEls.get(x.id);
@@ -678,12 +713,12 @@ function renderStarList() {
       b.onclick = () => { $('people').hidden = true; select(`mark:${x.id}`); map.setView([x.m.la, x.m.lo], Math.max(map.getZoom(), 17)); };
       starEls.set(x.id, b);
     }
-    const note = String(x.m.x || '').slice(0, NOTE_MAX) || 'Starred spot';
+    const note = String(x.m.x || '').slice(0, NOTE_MAX) || 'Marked spot';
     const sub = [`🐾 ${x.n}`, x.d !== null && fmtDist(x.d), fmtAgo(now - (Number(x.m.t) || 0))].filter(Boolean).join(' · ');
-    const key = `${note}|${sub}`;
+    const key = `${note}|${sub}|${markShape(x.m)}|${markColor(x.m)}`;
     if (b.dataset.key !== key) {
       b.dataset.key = key;
-      b.innerHTML = `<span class="star-ic">${STAR_SVG}</span><span><div class="nm">${esc(note)}</div><div class="sub">${esc(sub)}</div></span>`;
+      b.innerHTML = `<span class="star-ic" style="--k:${markColor(x.m)}">${shapeSvg(markShape(x.m))}</span><span><div class="nm">${esc(note)}</div><div class="sub">${esc(sub)}</div></span>`;
     }
     if (box.children[i] !== b) box.insertBefore(b, box.children[i] || null);
   });
@@ -748,13 +783,12 @@ const lastMarkKey = () => `packmap.lastMark.${gid}`;
 const scents = (m) => 1 + Object.values(m.s || {}).reduce((n, v) => n + (Number(v) > 0 ? Math.min(Number(v), 1e4) : 0), 0);
 const markAge = (m, now) => now - Math.max(Number(m.t) || 0, Number(m.ls) || 0);   // a fresh scent keeps a star alive
 const scentKey = (id) => `packmap.scent.${gid}.${id}`;
-/** A star's look as a strength meter: more scent marks make it bigger, brighter, bolder and more orange.
+/** A star's look as a strength meter: more scent marks make it bigger, bolder and brighter, in its own colour.
  *  Full strength at 16 marks; each doubling is a clear step up (1, 2, 4, 8, 16). */
-function scentStyle(n) {
+function scentStyle(n, color) {
   const k = Math.min(1, Math.log2(Math.max(1, n)) / 4), mix = (a, b) => a + (b - a) * k;
-  return [`--sz:${mix(38, 62).toFixed(0)}px`, `--fill:hsl(${mix(46, 22).toFixed(0)} 100% ${mix(64, 56).toFixed(0)}%)`,
-    `--edge:hsl(${mix(48, 38).toFixed(0)} 100% ${mix(88, 80).toFixed(0)}%)`, `--sw:${mix(1, 2.4).toFixed(1)}`,
-    `--glow:${mix(6, 18).toFixed(0)}px`, `--gc:hsl(${mix(44, 24).toFixed(0)} 100% 58% / ${mix(.9, 1).toFixed(2)})`].join(';');
+  return [`--sz:${mix(38, 62).toFixed(0)}px`, `--fill:${color}`, '--edge:#fff7dc', `--sw:${mix(1, 2.4).toFixed(1)}`,
+    `--glow:${mix(6, 18).toFixed(0)}px`, `--gc:${color}`].join(';');
 }
 
 function renderMarks() {
@@ -780,13 +814,13 @@ function renderMarks() {
       if (age < 15_000) celebrate([m.la, m.lo]);   // a star just landed: everyone watching gets the little show
     }
     const full = String(m.x || '').slice(0, NOTE_MAX), note = full.length > 26 ? `${full.slice(0, 25).trimEnd()}…` : full;
-    const sel = selected === `mark:${id}`, n = scents(m), key = [note, sel, n].join('|');
+    const sel = selected === `mark:${id}`, n = scents(m), sh = markShape(m), k = markColor(m), key = [note, sel, n, sh, k].join('|');
     if (key !== ly.key) {
       ly.key = key;
       const lbl = [note && esc(note), n > 1 && `🐾 ${n}`].filter(Boolean).join(' · ');
       ly.marker.setIcon(L.divIcon({
         className: 'pin-wrap', iconSize: [0, 0],
-        html: `<div class="mark${sel ? ' sel' : ''}" style="${scentStyle(n)}"><span class="star">${STAR_SVG}</span>${lbl ? `<span class="lbl">${lbl}</span>` : ''}</div>`,
+        html: `<div class="mark${sel ? ' sel' : ''}" style="${scentStyle(n, k)}"><span class="star">${shapeSvg(sh)}</span>${lbl ? `<span class="lbl">${lbl}</span>` : ''}</div>`,
       }));
     }
   }
@@ -817,7 +851,7 @@ function renderMarkSheet(id) {
   const who = m.u === me.id ? 'you' : String(m.n || '?').slice(0, 20);
   $('sheet-dot').style.setProperty('--c', okColor(m.c)); setIconEl($('sheet-dot'), okIcon(m.i), 'still', true);
   $('sheet-dot').classList.remove('gone', 'going');
-  $('sheet-name').textContent = `⭐ ${String(m.x || '').slice(0, NOTE_MAX) || 'Starred spot'}`;
+  $('sheet-name').innerHTML = `<span class="star-ic" style="--k:${markColor(m)}">${shapeSvg(markShape(m))}</span>${esc(String(m.x || '').slice(0, NOTE_MAX) || 'Marked spot')}`;
   const n = scents(m);
   $('sheet-sub').textContent = `Left by ${who} · ${fmtAgo(store.now() - (Number(m.t) || 0))} · 🐾 ${n} scent mark${n === 1 ? '' : 's'}${pos ? ` · ${fmtDist(dist(pos, m))}` : ''}`;
   // Scent-marking it yourself: only up close, and not again straight away.
@@ -837,13 +871,13 @@ function renderMarkSheet(id) {
   $('sheet-center').onclick = () => map.setView([m.la, m.lo], Math.max(map.getZoom(), 17));
   $('sheet-more').hidden = true; moreFor = null;
   $('sheet-remove').hidden = !(m.u === me.id || isOwner());
-  $('sheet-remove').onclick = () => { Promise.resolve(store.removeMark(id)).catch(() => toast('Could not remove the star')); select(null); };
+  $('sheet-remove').onclick = () => { Promise.resolve(store.removeMark(id)).catch(() => toast('Could not remove the mark')); select(null); };
 }
 
 /** A star always goes where you are standing right now. */
 function startMark() {
   const wait = MARK_COOLDOWN_MS - (Date.now() - load(lastMarkKey(), 0));
-  if (wait > 0) return toast(`You can leave your next star in ${Math.ceil(wait / 60000)} min`);
+  if (wait > 0) return toast(`You can leave your next mark in ${Math.ceil(wait / 60000)} min`);
   if (!pos) return toast('Still finding your location');
   if (showNearStar(pos)) return;
   dropMark({ lat: pos.la, lng: pos.lo });
@@ -866,12 +900,33 @@ function showNearStar(at) {
   if (!id) return false;
   map.setView([marks[id].la, marks[id].lo], Math.max(map.getZoom(), 17));
   select(`mark:${id}`);
-  toast(`There's already a star within ${fmtDist(MARK_GAP_M)}. Scent-mark it instead.`);
+  toast(`There's already a mark within ${fmtDist(MARK_GAP_M)}. Scent-mark it instead.`);
   return true;
+}
+
+/** The shape and colour for the next star: remembered from last time, shown as two rows of buttons. */
+const markPick = load('packmap.markPick', {});
+function renderMarkPick() {
+  const sh = markShape(markPick), k = markColor(markPick);
+  const row = (box, items, make) => $(box).replaceChildren(...items.map((v) => {
+    const b = document.createElement('button');
+    b.type = 'button'; make(b, v);
+    b.onclick = () => { Object.assign(markPick, b.dataset); save('packmap.markPick', markPick); renderMarkPick(); };
+    return b;
+  }));
+  row('note-shapes', Object.keys(MARK_SHAPES), (b, v) => {
+    b.className = `shape-opt${v === sh ? ' on' : ''}`; b.dataset.sh = v; b.setAttribute('aria-label', v); b.setAttribute('aria-pressed', v === sh);
+    b.style.setProperty('--k', k); b.innerHTML = shapeSvg(v);
+  });
+  row('note-colors', MARK_COLORS, (b, v) => {
+    b.className = `swatch${v === k ? ' on' : ''}`; b.dataset.k = v; b.setAttribute('aria-label', `Colour ${MARK_COLORS.indexOf(v) + 1}`); b.setAttribute('aria-pressed', v === k);
+    b.style.setProperty('--c', v);
+  });
 }
 
 function dropMark(latlng) {
   pendingMark = latlng;
+  renderMarkPick();
   $('note-text').value = ''; $('note-count').textContent = `0 / ${NOTE_MAX}`;
   $('note').hidden = false;
   setTimeout(() => $('note-text').focus(), 50);
@@ -882,13 +937,13 @@ function saveMark() {
   pendingMark = null; $('note').hidden = true;
   if (!at || showNearStar({ la: at.lat, lo: at.lng })) return;   // someone else may have dropped one while you typed
   save(lastMarkKey(), Date.now());
-  Promise.resolve(store.addMark({ u: me.id, n: me.name, i: me.icon, c: okColor(me.color), la: r5(at.lat), lo: r5(at.lng), x: note }))
-    .then((id) => toast('Star dropped', {
+  Promise.resolve(store.addMark({ u: me.id, n: me.name, i: me.icon, c: okColor(me.color), la: r5(at.lat), lo: r5(at.lng), x: note, sh: markShape(markPick), k: markColor(markPick) }))
+    .then((id) => toast('Mark left', {
       label: 'Undo',
       run: () => Promise.resolve(store.removeMark(id)).then(
-        () => { localStorage.removeItem(lastMarkKey()); toast('Star removed'); },   // and you get your star back
-        () => toast('Could not remove the star')),
-    }, UNDO_MS), () => { localStorage.removeItem(lastMarkKey()); toast('Could not drop the star'); });
+        () => { localStorage.removeItem(lastMarkKey()); toast('Mark removed'); },   // and you get your star back
+        () => toast('Could not remove the mark')),
+    }, UNDO_MS), () => { localStorage.removeItem(lastMarkKey()); toast('Could not leave the mark'); });
 }
 
 // ---------- pack outline ----------
@@ -913,9 +968,9 @@ function drawOverlay() {
   const world = [[-89, -540], [89, -540], [89, 540], [-89, 540]];
   overlayLayer = L.layerGroup([
     // Everything outside the area fades into the dark.
-    L.polygon([world, o.points], { pane: 'mask', renderer: maskRenderer, stroke: false, fillColor: '#05030b', fillOpacity: .68, interactive: false }),
-    L.polygon(o.points, { pane: 'mask', renderer: maskRenderer, color: '#c9a2ff', weight: 11, opacity: .22, fill: false, interactive: false }),
-    L.polygon(o.points, { pane: 'mask', renderer: maskRenderer, color: '#fff', weight: 3, opacity: .9, fill: false, interactive: false }),
+    L.polygon([world, o.points], { pane: 'mask', renderer: maskRenderer, stroke: false, fillColor: '#070605', fillOpacity: .68, interactive: false }),
+    L.polygon(o.points, { pane: 'mask', renderer: maskRenderer, color: '#d9592e', weight: 11, opacity: .32, fill: false, interactive: false }),
+    L.polygon(o.points, { pane: 'mask', renderer: maskRenderer, color: '#efe6cf', weight: 3, opacity: .95, dashArray: '12 9', fill: false, interactive: false }),
   ]).addTo(map);
 }
 
@@ -1194,6 +1249,7 @@ function wireUi() {
   $('btn-mark').onclick = startMark;
   $('note-text').maxLength = NOTE_MAX;
   $('note-text').oninput = (e) => { $('note-count').textContent = `${e.target.value.length} / ${NOTE_MAX}`; };
+  renderMarkPick();
   $('note-form').onsubmit = (e) => { e.preventDefault(); saveMark(); };
   $('note-cancel').onclick = () => { pendingMark = null; $('note').hidden = true; };
   $('btn-me').onclick = () => { if (pos) map.setView([pos.la, pos.lo], Math.max(map.getZoom(), 17)); };
@@ -1317,9 +1373,10 @@ function welcome() {
       let existing = false;
       if (code && firebaseConfig) {            // a chosen code may already be someone's pack
         try {
-          const r = await fetch(`${String(firebaseConfig.databaseURL).replace(/\/+$/, '')}/groups/${code}/members.json?shallow=true`);
-          existing = r.ok && !!(await r.json());
-          if (existing && !confirm(`A pack called "${code}" already exists. Join it?`)) return;
+          const at = `${String(firebaseConfig.databaseURL).replace(/\/+$/, '')}/groups/${code}`;
+          const [mem, seen] = await Promise.all([`${at}/members.json?shallow=true`, `${at}/seen.json`].map((u) => fetch(u).then((r) => (r.ok ? r.json() : null))));
+          existing = !!mem && !(typeof seen === 'number' && Date.now() - seen > PACK_KEEP_MS);   // an expired pack counts as free
+          if (existing && !confirm('That pack exists. Join it?')) return;
         } catch { /* offline: carry on */ }
       }
       if (creating && !existing) newPackSound = $('in-sound').value;   // only a brand-new pack takes the chosen sound and an owner
@@ -1350,6 +1407,10 @@ async function main() {
       await new Promise((r) => setTimeout(r, wait));
     }
   }
+  // A pack left alone for a month starts again empty, and whoever reopened it starts it. Never wait long for this on bad signal.
+  const expired = await Promise.race([store.touch(), new Promise((r) => setTimeout(r, 4000))]);
+  if (expired) { save(createdKey(), { sound: newPackSound || 'chime' }); setTimeout(() => toast('This pack had expired, so it starts fresh.', null, 4000), 1200); }
+  setInterval(() => { if (!document.hidden) store.touch(); }, 3_600_000);
   banner('net', null);
   if (store.demo) banner('demo', 'Demo mode: not connected yet, friends shown are pretend');
   for (const id of ['topbar', 'fabs', 'bottom']) $(id).hidden = false;

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Packmap</title>
-<meta name="theme-color" content="#120d22">
+<meta name="theme-color" content="#10130f">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,12 +16,14 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<!-- Wobbles the edges of the paper panels, so they look torn out by hand -->
+<svg id="rough-defs" aria-hidden="true"><filter id="rough" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="5"/></filter></svg>
 <div id="map"></div>
 
 <header id="topbar" hidden>
   <div class="pill" id="title">Packmap</div>
   <div class="spacer"></div>
-  <button class="pill btn" id="btn-people" aria-label="The pack and its stars">☰</button>
+  <button class="pill btn" id="btn-people" aria-label="The pack and its marks">☰</button>
   <button class="pill btn" id="btn-share">Invite</button>
   <button class="pill btn" id="btn-settings" aria-label="Settings">⚙</button>
 </header>
@@ -32,7 +34,7 @@
   <button class="fab ping-btn" id="btn-ping" aria-label="Ping everyone">
     <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>
   </button>
-  <button class="fab" id="btn-mark" aria-label="Leave a star"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l3.1 6.5 7.1.9-5.2 4.9 1.3 7-6.3-3.4-6.3 3.4 1.3-7L1.8 9.2l7.1-.9z"/></svg></button>
+  <button class="fab" id="btn-mark" aria-label="Leave your mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l3.1 6.5 7.1.9-5.2 4.9 1.3 7-6.3-3.4-6.3 3.4 1.3-7L1.8 9.2l7.1-.9z"/></svg></button>
   <button class="fab" id="btn-area" aria-label="Show the festival area" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5 10.5 4l9 3.5-1.5 9-7.5 3.5L3.5 15z"/></svg></button>
   <button class="fab" id="btn-fit" aria-label="Show everyone">◎</button>
   <button class="fab" id="btn-me" aria-label="Center on me">➤</button>
@@ -57,22 +59,26 @@
       <button class="action" id="sheet-owner">Make pack owner…</button>
     </details>
     <button class="action" id="sheet-scent" hidden></button>
-    <button class="action danger" id="sheet-remove" hidden>Remove star</button>
+    <button class="action danger" id="sheet-remove" hidden>Remove mark</button>
   </section>
   <nav id="chips"></nav>
 </div>
 
 <div id="toast" hidden></div>
 
-<!-- Note for a new star -->
+<!-- Note, shape and colour for a new mark -->
 <div class="overlay" id="note" hidden>
   <form class="card" id="note-form">
-    <h2>Leave a star where you are</h2>
+    <h2>Leave your mark</h2>
     <label>Note for the pack <span class="small">(optional)</span>
       <input id="note-text" maxlength="50" autocomplete="off" placeholder="e.g. Fire dancers, come now!">
     </label>
     <p class="dim small" id="note-count">0 / 50</p>
-    <button class="action primary" type="submit">Drop star</button>
+    <div class="label">Shape</div>
+    <div class="shapes" id="note-shapes"></div>
+    <div class="label">Colour</div>
+    <div class="swatches" id="note-colors"></div>
+    <button class="action primary" type="submit">Leave mark</button>
     <button class="action" type="button" id="note-cancel">Cancel</button>
   </form>
 </div>
@@ -80,8 +86,15 @@
 <!-- Welcome / join -->
 <div class="overlay" id="welcome" hidden>
   <form class="card" id="welcome-form">
+    <svg class="fir" viewBox="0 0 120 200" aria-hidden="true">
+      <path class="wash" d="M62 22 50 44l18-3-26 27 30-5-36 32 42-6-48 36 52-8-56 40 62-9"/>
+      <path d="M60 10 51 33l15-5-21 28 27-7-33 31 39-8-45 34 51-9-57 36 63-10-66 37 34-6 36 2"/>
+      <path class="thin" d="M60 9c1 40-1 120 2 184M56 12l5-5 4 6M52 34l-5 4M45 57l-6 5M38 82l-6 4M32 108l-7 5M27 134l-6 5"/>
+      <path class="thin" d="M8 190c20-5 34 3 52 0s36-4 54 1M92 18l5 4 6-5M100 30l4 3 5-4"/>
+    </svg>
     <h1>Packmap</h1>
-    <p class="dim" id="welcome-msg"></p>
+    <p class="tagline dim">a field guide to finding your friends</p>
+    <p id="welcome-msg"></p>
     <label>Your name
       <input id="in-name" maxlength="20" autocomplete="nickname" required placeholder="e.g. Sam">
     </label>
@@ -102,8 +115,27 @@
     </div>
     <div class="label">Ring colour <span class="small">(last one: any colour)</span></div>
     <div class="swatches" id="welcome-swatches"></div>
+    <p class="scrawl">Nothing here is forever. Change your name, animal, colour and everything else later in <b>⚙ settings</b>.</p>
     <button class="action primary big" id="welcome-go" type="submit">Join</button>
-    <p class="dim small">Your location is shared with this pack only while Packmap is open on your screen.</p>
+    <div class="fine">
+      <svg class="grove" viewBox="0 0 300 62" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+        <path class="wash m" d="M4 50c30-18 50-30 78-36 22 12 40 10 62 26 30-22 52-30 82-32 26 14 46 26 70 42"/>
+        <path class="thin" d="M2 52C30 34 52 20 80 12c8 6 10 12 20 14 12 4 26 6 44 16 26-20 52-32 84-34 10 10 14 8 22 16 16 8 30 18 46 30M80 12l-6 10 8 2-5 8M228 8l-4 11 9 1-3 9"/>
+        <path class="wash" d="M40 30l-7 12 12-2-13 14M262 28l-8 13 13-2-14 15M150 40l-5 8 9-1-9 9"/>
+        <path d="M40 22l-6 12 9-3-12 14 15-4-14 15M40 22v38M262 20l-7 13 10-3-13 15 16-4-15 15M262 20v40M150 34l-5 9 8-2-9 11 12-3M150 34v26M24 46l-4 7 6-1-6 8M24 46v14M280 44l-4 8 7-2-7 9M280 44v16"/>
+        <path class="thin" d="M0 60c40-3 70 2 110 0s90-3 190 1"/>
+      </svg>
+      <h3>details</h3>
+      <ul>
+        <li>Your location goes to <b>this pack only</b>, and only while Packmap is open on your screen.</li>
+        <li>Anyone with the pack link can see everyone in the pack. Only send it to people you trust.</li>
+        <li>After you leave, your trace stays on the map for an hour, then it's gone. Pick a different time in settings.</li>
+        <li>We don't need your login, email, or password. Just pick a name &amp; icon and you're in.</li>
+        <li>Keeping the map open uses a lot of energy.</li>
+        <li>Want to leave? Settings, then "Leave this pack".</li>
+        <li>A pack is wiped a month after anyone last used it.</li>
+      </ul>
+    </div>
   </form>
 </div>
 
@@ -113,7 +145,7 @@
     <div class="sheet-head"><h2 class="grow">The pack</h2><button class="x" id="people-close" aria-label="Close">✕</button></div>
     <p class="dim small" id="people-count"></p>
     <div id="people-list"></div>
-    <h2 class="list-head">Stars</h2>
+    <h2 class="list-head">Marks</h2>
     <p class="dim small" id="stars-count"></p>
     <div id="stars-list"></div>
   </div>
